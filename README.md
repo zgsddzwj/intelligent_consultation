@@ -3,7 +3,7 @@
 > **Intelligent Medical Consultation Platform** — An AI-powered healthcare assistant built with multi-agent orchestration, advanced RAG, and a knowledge graph.
 
 <p align="center">
-  <strong>以AI医生Agent为核心的新一代智能医疗咨询系统 · v3.3.0</strong><br>
+  <strong>以AI医生Agent为核心的新一代智能医疗咨询系统 · v3.4.0</strong><br>
   多Agent协同 · 高级RAG检索 · Neo4j知识图谱 · ML模型训练 · 全链路可观测性
 </p>
 
@@ -11,8 +11,8 @@
   <a href="https://github.com/zgsddzwj/intelligent_consultation/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/zgsddzwj/intelligent_consultation/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
   <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React" />
-  <img src="https://img.shields.io/badge/FastAPI-0.109-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/LangGraph-Agent-FF6B6B?style=flat-square" alt="LangGraph" />
+  <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Neo4j-Knowledge_Graph-008CC1?style=flat-square&logo=neo4j&logoColor=white" alt="Neo4j" />
   <img src="https://img.shields.io/badge/Docker-K8s-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" />
   <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="License" />
@@ -156,11 +156,11 @@ graph TB
 
 | 类别 | 技术 |
 |------|------|
-| **核心框架** | Python 3.11+, FastAPI, Uvicorn |
-| **AI/LLM** | LangChain, LangGraph, 硅基流动 SiliconFlow (Chat/Embedding/Vision 统一接入), Higress AI 网关 (多 Provider 路由/负载均衡/故障转移) |
+| **核心框架** | Python 3.11+, FastAPI 0.115+, Uvicorn 0.34+ |
+| **AI/LLM** | LangChain 0.3, LangGraph 0.2, OpenAI SDK (Sync+Async), 硅基流动 SiliconFlow (Chat/Embedding/Vision 统一接入), Higress AI 网关 (多 Provider 路由/负载均衡/故障转移) |
 | **RAG & 搜索** | Milvus (向量库), BM25, FlagEmbedding (Reranker), Jieba 分词 |
 | **知识图谱** | Neo4j (含 APOC 插件) |
-| **数据存储** | PostgreSQL 15 (业务), Redis 7 (缓存), MinIO (对象存储) |
+| **数据存储** | PostgreSQL 15 (业务), Redis 7 (缓存, 同步+异步双客户端), SQLAlchemy 2.0 (select API), MinIO (对象存储) |
 | **文档处理** | PDFPlumber, MinerU, PaddleOCR |
 | **机器学习** | Scikit-learn (SVM/随机森林/梯度提升), GridSearchCV 调优 |
 | **监控告警** | Prometheus Client + 自定义告警规则引擎 + Profiler 性能剖析 |
@@ -174,9 +174,9 @@ graph TB
 
 | 类别 | 技术 |
 |------|------|
-| **框架** | React 18 + TypeScript 5 + Vite 5 |
+| **框架** | React 18 + TypeScript 5.7 + Vite 6 |
 | **UI 组件** | Ant Design 5 |
-| **状态管理** | Zustand 4 (subscribeWithSelector + devtools + persist) |
+| **状态管理** | Zustand 5 (subscribeWithSelector + devtools + persist) |
 | **数据获取** | @tanstack/react-query 5 |
 | **可视化** | react-force-graph-2d (知识图谱力导向图) |
 | **路由** | React Router DOM 6 (路由级懒加载) |
@@ -433,6 +433,7 @@ git push origin feat/your-feature
 - [x] 生产就绪加固：认证强制开启、越权访问修复、事件循环去阻塞、测试套件全绿
 - [x] Higress AI 网关集成：多 LLM Provider 统一路由、负载均衡、故障转移、认证限流、可观测性
 - [x] 2026-10 专项优化 6 项：工具重试机制失效修复、移除咨询尾部无效 LLM 调用（token 成本减半）、限流中间件移入线程池并抵御伪造 IP、admin 端点移出事件循环、嵌入客户端连接池复用、导出报告防 OOM
+- [x] 2026-12 深度重构 8 项：全栈依赖升级（FastAPI 0.115+/Pydantic 2.9+/SQLAlchemy 2.0.50+/OpenAI 1.50+/LangChain 0.3/Vite 6/ESLint 9/Zustand 5/TS 5.7）、ESLint 9 Flat Config 迁移、tsconfig ES2023 升级、Repository 层 SQLAlchemy 2.0 select() API 迁移、LLM 服务引入 AsyncOpenAI 双客户端、Redis 服务新增异步客户端+双连接池
 
 ### 📋 规划中
 - [ ] 移动端 App (React Native / Flutter)

@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     
     # Application
     APP_NAME: str = "智能医疗管家平台"
-    APP_VERSION: str = "3.3.0"
+    APP_VERSION: str = "3.4.0"
     DEBUG: bool = True
     ENVIRONMENT: str = "development"  # development | staging | production
     
