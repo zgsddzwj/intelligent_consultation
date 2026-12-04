@@ -2,7 +2,7 @@
 from typing import Generic, TypeVar, Type, Optional, List, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import exists as sa_exists
+from sqlalchemy import select, func, exists as sa_exists
 from app.database.base import Base
 from app.common.exceptions import DatabaseException, NotFoundException, ErrorCode
 from app.utils.logger import app_logger
@@ -11,7 +11,7 @@ ModelType = TypeVar("ModelType", bound=Base)
 
 
 class BaseRepository(Generic[ModelType]):
-    """Repository基类 - 提供通用CRUD操作"""
+    """Repository基类 - 提供通用CRUD操作（SQLAlchemy 2.0 select 风格）"""
     
     def __init__(self, model: Type[ModelType], db: Session):
         """
@@ -27,7 +27,8 @@ class BaseRepository(Generic[ModelType]):
     def get(self, id: Any) -> Optional[ModelType]:
         """根据ID获取单个记录"""
         try:
-            return self.db.query(self.model).filter(self.model.id == id).first()
+            stmt = select(self.model).where(self.model.id == id)
+            return self.db.execute(stmt).scalar_one_or_none()
         except SQLAlchemyError as e:
             app_logger.error(f"查询失败: {e}")
             raise DatabaseException(f"查询失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
@@ -51,13 +52,13 @@ class BaseRepository(Generic[ModelType]):
     ) -> List[ModelType]:
         """获取所有记录（支持分页、过滤、排序）"""
         try:
-            query = self.db.query(self.model)
+            stmt = select(self.model)
             
             # 应用过滤条件
             if filters:
                 for key, value in filters.items():
                     if hasattr(self.model, key):
-                        query = query.filter(getattr(self.model, key) == value)
+                        stmt = stmt.where(getattr(self.model, key) == value)
             
             # 应用排序
             if order_by:
@@ -65,14 +66,16 @@ class BaseRepository(Generic[ModelType]):
                     # 降序
                     field = order_by[1:]
                     if hasattr(self.model, field):
-                        query = query.order_by(getattr(self.model, field).desc())
+                        stmt = stmt.order_by(getattr(self.model, field).desc())
                 else:
                     # 升序
                     if hasattr(self.model, order_by):
-                        query = query.order_by(getattr(self.model, order_by))
+                        stmt = stmt.order_by(getattr(self.model, order_by))
             
             # 应用分页
-            return query.offset(skip).limit(limit).all()
+            stmt = stmt.offset(skip).limit(limit)
+            result = self.db.execute(stmt)
+            return list(result.scalars().all())
         except SQLAlchemyError as e:
             app_logger.error(f"查询失败: {e}")
             raise DatabaseException(f"查询失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
@@ -119,12 +122,12 @@ class BaseRepository(Generic[ModelType]):
     def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         """统计记录数"""
         try:
-            query = self.db.query(self.model)
+            stmt = select(func.count()).select_from(self.model)
             if filters:
                 for key, value in filters.items():
                     if hasattr(self.model, key):
-                        query = query.filter(getattr(self.model, key) == value)
-            return query.count()
+                        stmt = stmt.where(getattr(self.model, key) == value)
+            return self.db.execute(stmt).scalar() or 0
         except SQLAlchemyError as e:
             app_logger.error(f"统计失败: {e}")
             raise DatabaseException(f"统计失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
@@ -132,9 +135,8 @@ class BaseRepository(Generic[ModelType]):
     def exists(self, id: Any) -> bool:
         """检查记录是否存在（使用SELECT EXISTS，避免加载整行到内存）"""
         try:
-            return self.db.query(
-                sa_exists().where(self.model.id == id)
-            ).scalar()
+            stmt = select(sa_exists().where(self.model.id == id))
+            return bool(self.db.execute(stmt).scalar())
         except SQLAlchemyError as e:
             app_logger.error(f"检查失败: {e}")
             raise DatabaseException(f"检查失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
