@@ -1,5 +1,10 @@
-"""优化的Redis服务 - 支持连接池和智能重连"""
+"""优化的Redis服务 - 支持连接池、智能重连、异步客户端
+
+兼容 redis-py 5.x API，同时提供同步和异步双客户端，
+为 FastAPI 异步路由提供原生非阻塞 Redis 操作。
+"""
 import redis
+import redis.asyncio as aioredis
 import json
 from typing import Optional, Any, Dict
 from redis.connection import ConnectionPool
@@ -13,52 +18,69 @@ _DEFAULT_TTL = object()
 
 
 class RedisServiceOptimized:
-    """优化的Redis服务类 - 支持连接池、智能重连、健康检查"""
+    """优化的Redis服务类 - 支持同步/异步双客户端、连接池、智能重连、健康检查"""
     
     def __init__(self):
         self.redis_url = settings.REDIS_URL or "redis://localhost:6379/0"
         self.pool: Optional[ConnectionPool] = None
+        self.async_pool: Optional[aioredis.ConnectionPool] = None
         self.client: Optional[redis.Redis] = None
+        self.async_client: Optional[aioredis.Redis] = None
         self._max_retries = 3
         self._retry_delay = 1.0
         self.enabled = False
         self._init_pool()
         
     def _init_pool(self):
-        """初始化连接池"""
+        """初始化连接池（同步+异步）"""
         try:
-            # 连接池配置：最大连接数、最小空闲连接数、连接超时
+            # 同步连接池配置
             self.pool = redis.ConnectionPool.from_url(
                 self.redis_url,
-                max_connections=20,  # 最大连接数
-                socket_connect_timeout=3,  # 连接超时（秒）
-                socket_timeout=3,  # 读写超时（秒）
-                socket_keepalive=True,  # 启用TCP Keep-Alive
+                max_connections=20,
+                socket_connect_timeout=3,
+                socket_timeout=3,
+                socket_keepalive=True,
                 socket_keepalive_options={
-                    1: 1,  # TCP_KEEPIDLE: 1秒后开始探测
-                    2: 1,  # TCP_KEEPINTVL: 探测间隔1秒
-                    3: 3,  # TCP_KEEPCNT: 最多3次探测
+                    1: 1,  # TCP_KEEPIDLE
+                    2: 1,  # TCP_KEEPINTVL
+                    3: 3,  # TCP_KEEPCNT
                 } if hasattr(redis.connection, 'TCP_KEEPIDLE') else None,
                 retry_on_timeout=True,
-                health_check_interval=30,  # 30秒健康检查间隔
+                health_check_interval=30,
                 decode_responses=True,
                 encoding="utf-8",
             )
-            
             self.client = redis.Redis(connection_pool=self.pool)
-            # 测试连接
+            
+            # 异步连接池配置（为 FastAPI 异步路由提供非阻塞操作）
+            self.async_pool = aioredis.ConnectionPool.from_url(
+                self.redis_url,
+                max_connections=20,
+                socket_connect_timeout=3,
+                socket_timeout=3,
+                socket_keepalive=True,
+                retry_on_timeout=True,
+                health_check_interval=30,
+                decode_responses=True,
+                encoding="utf-8",
+            )
+            self.async_client = aioredis.Redis(connection_pool=self.async_pool)
+            
+            # 测试同步连接
             self.client.ping()
             self.enabled = True
-            app_logger.info(f"✓ Redis连接池初始化成功: {self.redis_url}")
+            app_logger.info(f"✓ Redis连接池初始化成功（同步+异步）: {self.redis_url}")
         except Exception as e:
             app_logger.error(f"✗ Redis连接池初始化失败: {e}")
             self.pool = None
             self.client = None
+            self.async_pool = None
+            self.async_client = None
             self.enabled = False
     
     def _ensure_connection(self) -> bool:
-        """确保客户端可用（不做前置PING——连接池+health_check_interval已负责保活，
-        旧实现每个操作前先PING一次，Redis往返次数翻倍）"""
+        """确保客户端可用（不做前置PING——连接池+health_check_interval已负责保活）"""
         if not self.client:
             self._init_pool()
         return self.client is not None
@@ -74,12 +96,23 @@ class RedisServiceOptimized:
             app_logger.error(f"Redis GET错误 [{key}]: {e}")
             return None
     
+    async def async_get(self, key: str) -> Optional[str]:
+        """异步获取值（适用于 FastAPI 异步路由）"""
+        if not self.async_client:
+            return None
+        
+        try:
+            return await self.async_client.get(key)
+        except redis.RedisError as e:
+            app_logger.error(f"Redis ASYNC GET错误 [{key}]: {e}")
+            return None
+    
     def set(self, key: str, value: Any, ttl: Optional[int] = _DEFAULT_TTL) -> bool:
         """设置值
 
         TTL语义：
         - ttl 未传 → 使用默认缓存TTL（REDIS_CACHE_TTL）
-        - ttl=None → 永久存储（旧实现 None 会被 `or` 吞成默认TTL，模板等永久数据静默过期）
+        - ttl=None → 永久存储
         - ttl=N   → 过期N秒
         """
         if not self._ensure_connection():
@@ -98,6 +131,26 @@ class RedisServiceOptimized:
             return True
         except redis.RedisError as e:
             app_logger.error(f"Redis SET错误 [{key}]: {e}")
+            return False
+    
+    async def async_set(self, key: str, value: Any, ttl: Optional[int] = _DEFAULT_TTL) -> bool:
+        """异步设置值（适用于 FastAPI 异步路由）"""
+        if not self.async_client:
+            return False
+
+        try:
+            if isinstance(value, (dict, list)):
+                value = json.dumps(value, ensure_ascii=False)
+
+            if ttl is _DEFAULT_TTL:
+                ttl = getattr(settings, 'REDIS_CACHE_TTL', 3600)
+            if ttl is None:
+                await self.async_client.set(key, value)
+            else:
+                await self.async_client.setex(key, ttl, value)
+            return True
+        except redis.RedisError as e:
+            app_logger.error(f"Redis ASYNC SET错误 [{key}]: {e}")
             return False
     
     def delete(self, key: str) -> bool:
@@ -221,10 +274,22 @@ class RedisServiceOptimized:
             return False
     
     def close(self):
-        """关闭连接池"""
+        """关闭连接池（同步+异步）"""
         if self.pool:
             self.pool.disconnect()
-            app_logger.info("Redis连接池已关闭")
+            app_logger.info("Redis同步连接池已关闭")
+        if self.async_pool:
+            # 异步连接池需要在事件循环中关闭
+            try:
+                import asyncio
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    loop.create_task(self.async_pool.disconnect())
+                else:
+                    loop.run_until_complete(self.async_pool.disconnect())
+            except Exception as e:
+                app_logger.debug(f"Redis异步连接池关闭跳过: {e}")
+            app_logger.info("Redis异步连接池已关闭")
 
 
 # 全局Redis服务实例
