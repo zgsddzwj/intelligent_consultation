@@ -13,82 +13,82 @@ authors = [{ name = "WangJian" }]
 
 dependencies = [
     # Web Framework
-    "fastapi==0.109.2",
-    "uvicorn[standard]==0.27.1",
-    "python-multipart==0.0.9",
+    "fastapi>=0.115.0,<0.116",
+    "uvicorn[standard]>=0.34.0,<0.36",
+    "python-multipart>=0.0.20",
 
     # Database
-    "sqlalchemy==2.0.27",
-    "alembic==1.13.1",
-    "psycopg2-binary==2.9.9",
-    "redis==5.0.1",
+    "sqlalchemy>=2.0.50,<2.1",
+    "alembic>=1.14.0,<1.15",
+    "psycopg2-binary>=2.9.10,<2.10",
+    "redis>=5.0.1,<6.0",
 
     # LLM & AI
-    "langchain>=0.1.20,<0.2",
-    "langchain-community>=0.0.20,<0.1",
-    "langgraph>=0.0.26,<0.1",
-    "openai>=1.12.0",
+    "langchain>=0.3.0,<0.4",
+    "langchain-community>=0.3.0,<0.4",
+    "langgraph>=0.2.0,<0.3",
+    "openai>=1.50.0,<2.0",
 
     # Vector Database
-    "pymilvus==2.3.6",
+    "pymilvus>=2.4.0,<2.5",
 
     # Knowledge Graph
-    "neo4j==5.17.0",
+    "neo4j>=5.20.0,<5.25",
 
     # Document Processing
-    "pypdf2==3.0.1",
-    "python-docx==1.1.0",
-    "pdfplumber==0.10.3",
+    "pypdf2>=3.0.3,<4.0",
+    "python-docx>=1.1.2,<1.2",
+    "pdfplumber>=0.11.0,<0.12",
 
     # Embeddings
-    "sentence-transformers==2.2.2",
+    "sentence-transformers>=3.0.0,<4.0",
     "torch>=2.0.0,<2.2.0",  # 约束版本以兼容 macOS x86_64 (Intel)
-    "huggingface-hub>=0.20.0",  # transformers>=4.33 需要 split_torch_state_dict_into_shards
+    "huggingface-hub>=0.25.0",  # transformers>=4.33 需要 split_torch_state_dict_into_shards
 
     # RAG & Retrieval
-    "rank-bm25==0.2.2",
-    "jieba==0.42.1",
-    "FlagEmbedding==1.2.0",
-    "transformers>=4.33.0,<5.0.0",
+    "rank-bm25>=0.2.2,<0.3",
+    "jieba>=0.42.1,<0.43",
+    "FlagEmbedding>=1.3.0,<1.4",
+    "transformers>=4.40.0,<5.0.0",
 
     # Machine Learning
-    "scikit-learn==1.3.2",
-    "numpy==1.24.3",
+    "scikit-learn>=1.4.0,<1.6",
+    "numpy>=1.26.0,<2.0",
 
     # OCR & Image Processing
-    "paddleocr==2.7.0.3",
-    "Pillow==10.1.0",
+    "paddleocr>=2.7.0.3,<2.8",
+    "Pillow>=10.3.0,<11.0",
 
     # Data Validation
-    "pydantic==2.5.0",
-    "pydantic-settings==2.1.0",
+    "pydantic>=2.9.0,<2.10",
+    "pydantic-settings>=2.5.0,<2.7",
 
     # Authentication & Security
-    "python-jose[cryptography]==3.3.0",
-    "passlib[bcrypt]==1.7.4",
-    "bcrypt==4.0.1",
-    "cryptography==41.0.7",
+    "python-jose[cryptography]>=3.3.0,<3.4",
+    "passlib[bcrypt]>=1.7.4,<1.8",
+    "bcrypt>=4.2.0,<4.3",
+    "cryptography>=43.0.0,<44.0",
 
     # Utilities
-    "python-dotenv==1.0.0",
-    "httpx==0.25.2",
-    "aiohttp==3.9.1",
-    "aiofiles==23.2.1",
-    "loguru==0.7.2",
-    "pandas==2.1.4",
+    "python-dotenv>=1.0.1,<1.1",
+    "httpx>=0.27.0,<0.29",
+    "aiohttp>=3.10.0,<3.11",
+    "aiofiles>=24.1.0,<25.0",
+    "loguru>=0.7.2,<0.8",
+    "pandas>=2.2.0,<2.3",
 
     # Object Storage
-    "minio==7.2.0",
-    "boto3==1.34.0",
-    "oss2==2.18.4",
+    "minio>=7.2.5,<7.3",
+    "boto3>=1.35.0,<1.36",
+    "oss2>=2.19.0,<2.20",
 
     # Monitoring
-    "prometheus-client==0.19.0",
-    "psutil==5.9.8",
+    "prometheus-client>=0.21.0,<0.22",
+    "psutil>=6.0.0,<6.1",
     "langfuse>=2.0.0",
 
     # Progress
-    "tqdm==4.66.1",
+    "tqdm>=4.66.5,<4.67",
 
     # Speech — TTS (轻量纯Python包，无需编译)
     "edge-tts>=6.1.0",  # TTS: 微软 Edge 在线语音合成
@@ -97,8 +97,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest==7.4.3",
-    "pytest-asyncio==0.21.1",
+    "pytest>=8.0.0,<8.4",
+    "pytest-asyncio>=0.23.0,<0.25",
     "pytest-cov",
     "pytest-xdist",
     "pytest-timeout",
