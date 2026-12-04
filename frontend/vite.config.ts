@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { visualizer } from 'rollup-plugin-visualizer'
+import path from 'node:path'
 
-// https://vitejs.dev/config/
+// https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
@@ -75,7 +76,8 @@ export default defineConfig(({ mode }) => ({
         chunkFileNames: 'assets/js/[name]-[hash].js',
         entryFileNames: 'assets/js/[name]-[hash].js',
         assetFileNames: (assetInfo) => {
-          const info = assetInfo.name || ''
+          // Vite 6: assetInfo.name 可能为 undefined，使用 names 数组兼容
+          const info = (assetInfo.names && assetInfo.names[0]) || assetInfo.name || ''
           if (/\.(css)$/i.test(info)) {
             return 'assets/css/[name]-[hash][extname]'
           }
@@ -93,11 +95,11 @@ export default defineConfig(({ mode }) => ({
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,      // 移除所有 console（含 pure_funcs 覆盖的子集，二者取其一即可）
-        drop_debugger: true,     // 移除 debugger
+        drop_console: true,
+        drop_debugger: true,
       },
       format: {
-        comments: false,         // 移除注释
+        comments: false,
       },
     },
     // 小于此阈值的资源将内联为 base64
@@ -105,14 +107,14 @@ export default defineConfig(({ mode }) => ({
     // 触发警告的 chunk 大小（KB）
     chunkSizeWarningLimit: 500,
   },
-  // 路径别名，简化模块导入
+  // 路径别名，简化模块导入（使用 path.resolve 兼容跨平台）
   resolve: {
     alias: {
-      '@': '/src',
-      '@components': '/src/components',
-      '@services': '/src/services',
-      '@stores': '/src/stores',
-      '@types': '/src/types',
+      '@': path.resolve(__dirname, './src'),
+      '@components': path.resolve(__dirname, './src/components'),
+      '@services': path.resolve(__dirname, './src/services'),
+      '@stores': path.resolve(__dirname, './src/stores'),
+      '@types': path.resolve(__dirname, './src/types'),
     },
   },
   // 优化依赖预构建，加快冷启动
