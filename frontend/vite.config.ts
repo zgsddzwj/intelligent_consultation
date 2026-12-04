@@ -34,11 +34,10 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         // 手动分块策略：将大型第三方库拆分为独立 chunk
+        // Vite 6 / Rollup 4：避免循环依赖，底层工具包跟随其消费者分块
         manualChunks(id) {
-          // 注意：匹配顺序敏感——react-force-graph/react-markdown 等
-          // 包名含"react"子串，必须先于 React 生态判断，否则被误吸入 react-core
           // 图谱可视化（含整个d3家族，体积大）
-          if (id.includes('node_modules/react-force-graph') || id.includes('node_modules/force-graph') || id.includes('node_modules/d3-')) {
+          if (id.includes('node_modules/react-force-graph') || id.includes('node_modules/force-graph') || id.includes('node_modules/d3-') || id.includes('node_modules/d3-')) {
             return 'graph-viz'
           }
           // Markdown渲染链（unified/remark/micromark全家桶，稳定依赖独立分包）
@@ -54,16 +53,18 @@ export default defineConfig(({ mode }) => ({
           ) {
             return 'markdown'
           }
-          // React 生态核心库（精确匹配包目录，避免子串误匹配）
+          // React 生态核心库 + 其底层依赖（避免 react → vendor → react 循环）
           if (
             id.includes('node_modules/react/') ||
             id.includes('node_modules/react-dom/') ||
             id.includes('node_modules/react-router') ||
-            id.includes('node_modules/scheduler/')
+            id.includes('node_modules/scheduler/') ||
+            id.includes('node_modules/object-assign') ||
+            id.includes('node_modules/loose-envify')
           ) {
             return 'react-core'
           }
-          // Ant Design 组件库体积较大，单独拆分
+          // Ant Design 组件库体积较大，单独拆分（含 rc-* 底层组件）
           if (id.includes('node_modules/antd') || id.includes('node_modules/@ant-design') || id.includes('node_modules/rc-')) {
             return 'antd'
           }
