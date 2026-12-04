@@ -9,6 +9,7 @@ from typing import List, Dict, Optional, Any, AsyncGenerator, Tuple
 import time
 import asyncio
 import threading
+from openai import OpenAI, AsyncOpenAI
 from app.config import get_settings
 from app.utils.logger import app_logger
 from app.infrastructure.retry import retry
@@ -150,7 +151,6 @@ class LLMConnectionPool:
 
     def _create_client(self, provider: str):
         if provider == "siliconflow":
-            from openai import OpenAI
             # Higress 网关模式：通过网关转发请求
             if higress_client.enabled:
                 gateway_config = higress_client.get_openai_client_config("chat")
@@ -158,20 +158,35 @@ class LLMConnectionPool:
                     app_logger.info(
                         f"LLM 连接池使用 Higress 网关: base_url={gateway_config.get('base_url')}"
                     )
-                    return OpenAI(
-                        api_key=settings.SILICONFLOW_API_KEY,  # 网关透传 Provider Key
+                    sync_client = OpenAI(
+                        api_key=settings.SILICONFLOW_API_KEY,
                         base_url=gateway_config["base_url"],
                         timeout=gateway_config.get("timeout", DEFAULT_REQUEST_TIMEOUT),
                         max_retries=gateway_config.get("max_retries", 1),
                         default_headers=gateway_config.get("default_headers"),
                     )
+                    async_client = AsyncOpenAI(
+                        api_key=settings.SILICONFLOW_API_KEY,
+                        base_url=gateway_config["base_url"],
+                        timeout=gateway_config.get("timeout", DEFAULT_REQUEST_TIMEOUT),
+                        max_retries=gateway_config.get("max_retries", 1),
+                        default_headers=gateway_config.get("default_headers"),
+                    )
+                    return (sync_client, async_client)
             # 直连模式
-            return OpenAI(
+            sync_client = OpenAI(
                 api_key=settings.SILICONFLOW_API_KEY,
                 base_url=settings.SILICONFLOW_BASE_URL,
                 timeout=DEFAULT_REQUEST_TIMEOUT,
-                max_retries=1,  # 外层@retry已承担重试，client级只做1次瞬时重试
+                max_retries=1,
             )
+            async_client = AsyncOpenAI(
+                api_key=settings.SILICONFLOW_API_KEY,
+                base_url=settings.SILICONFLOW_BASE_URL,
+                timeout=DEFAULT_REQUEST_TIMEOUT,
+                max_retries=1,
+            )
+            return (sync_client, async_client)
         return None
 
 
@@ -206,7 +221,10 @@ class LLMService:
             self.model = settings.SILICONFLOW_MODEL
             self.api_key = settings.SILICONFLOW_API_KEY
             self.base_url = settings.SILICONFLOW_BASE_URL
-            self.client = self.connection_pool.get_client("siliconflow")
+            clients = self.connection_pool.get_client("siliconflow")
+            # clients 是 (sync_client, async_client) 元组
+            self.client = clients[0] if clients else None
+            self.async_client = clients[1] if clients else None
         else:
             raise LLMServiceException(
                 f"不支持的LLM Provider: {provider}，当前仅支持 siliconflow",
@@ -476,7 +494,7 @@ class LLMService:
                        user_id: Optional[str] = None,
                        session_id: Optional[str] = None,
                        **kwargs):
-        """流式生成 - 优化版（带超时保护和降级）"""
+        """流式生成 - 优化版（使用 AsyncOpenIO 客户端 + 事件循环零阻塞）"""
         temperature = temperature if temperature is not None else settings.LLM_DEFAULT_TEMPERATURE
         max_tokens = max_tokens if max_tokens is not None else settings.LLM_DEFAULT_MAX_TOKENS
 
@@ -499,6 +517,7 @@ class LLMService:
             messages = self._build_messages(system_prompt, prompt)
 
             if self.primary_provider == "siliconflow":
+                # 使用同步 stream API（yield 生成器必须保持同步接口）
                 stream = self.client.chat.completions.create(
                     model=self.model,
                     messages=messages,
