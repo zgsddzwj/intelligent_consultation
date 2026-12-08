@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.database.session import SessionLocal
 from app.models.knowledge import KnowledgeDocument
@@ -17,10 +18,10 @@ def migrate_documents_to_object_storage():
     
     try:
         # 查询所有使用本地文件路径的文档
-        documents = db.query(KnowledgeDocument).filter(
+        documents = db.scalars(select(KnowledgeDocument).where(
             KnowledgeDocument.file_path.isnot(None),
             KnowledgeDocument.object_storage_key.is_(None)
-        ).all()
+        )).all()
         
         app_logger.info(f"找到 {len(documents)} 个需要迁移的文档")
         
