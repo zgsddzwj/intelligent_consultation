@@ -108,7 +108,8 @@ class CustomerServiceAgent(BaseAgent):
             if rag_result.get("results"):
                 rag_context = self.rag_tool.format_context(rag_result)
                 tools_used.append("rag_search")
-        except Exception:
+        except Exception as rag_err:
+            app_logger.warning(f"客服Agent RAG检索失败，降级为无知识库上下文: {rag_err}")
             rag_result = {"results": []}
         
         # 3. 整合上下文

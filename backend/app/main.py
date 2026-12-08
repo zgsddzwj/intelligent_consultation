@@ -299,8 +299,8 @@ async def lifespan(app: FastAPI):
         try:
             from app.services.higress_health_checker import higress_health_checker
             higress_health_checker.stop_background_check()
-        except Exception:
-            pass
+        except Exception as e:
+            app_logger.warning(f"⚠ Higress 健康检查停止失败（不阻塞关闭流程）: {e}")
 
     if _metrics_task:
         _metrics_task.cancel()
