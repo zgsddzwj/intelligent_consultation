@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import text, func
+from sqlalchemy import select, or_, text, func
 
 from app.dependencies import get_db, get_user_repository, require_admin
 from app.infrastructure.repositories.user_repository import UserRepository
@@ -111,26 +111,27 @@ def get_users(
     db: Session = Depends(get_db),
 ):
     """获取用户列表（支持分页、筛选、搜索）"""
-    query = db.query(User)
+    stmt = select(User)
 
     if role:
         try:
             role_enum = UserRole(role)
-            query = query.filter(User.role == role_enum)
+            stmt = stmt.where(User.role == role_enum)
         except ValueError:
             pass
 
     if keyword:
         like_pattern = f"%{keyword}%"
-        query = query.filter(
-            (User.username.ilike(like_pattern)) | (User.email.ilike(like_pattern))
+        stmt = stmt.where(
+            or_(User.username.ilike(like_pattern), User.email.ilike(like_pattern))
         )
 
-    total = query.count()
-    users = query.order_by(User.created_at.desc()) \
-        .offset((page - 1) * page_size) \
-        .limit(page_size) \
-        .all()
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    users = db.scalars(
+        stmt.order_by(User.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
 
     user_list = [
         {
@@ -156,7 +157,7 @@ def update_user(
     db: Session = Depends(get_db),
 ):
     """更新用户信息（角色/状态/姓名）"""
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.scalar(select(User).where(User.id == user_id))
     if not user:
         raise NotFoundException(f"用户 {user_id} 不存在", error_code=ErrorCode.DATA_NOT_FOUND)
 
@@ -183,7 +184,7 @@ def delete_user(
     db: Session = Depends(get_db),
 ):
     """删除用户"""
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.scalar(select(User).where(User.id == user_id))
     if not user:
         raise NotFoundException(f"用户 {user_id} 不存在", error_code=ErrorCode.DATA_NOT_FOUND)
 
@@ -200,7 +201,7 @@ def batch_action_users(
 ):
     """批量启用/禁用/删除用户"""
     # 一次性查出目标用户，避免逐个 id 查询造成 N+1
-    users = db.query(User).filter(User.id.in_(request.user_ids)).all()
+    users = db.scalars(select(User).where(User.id.in_(request.user_ids))).all()
 
     affected = 0
     for user in users:
@@ -224,22 +225,26 @@ def batch_action_users(
 def get_data_stats(db: Session = Depends(get_db)):
     """获取各数据表的统计信息（聚合查询：旧实现逐角色/逐状态/逐Agent发N次COUNT）"""
     # 用户统计：单条GROUP BY
-    user_rows = db.query(
-        User.is_active,
-        User.role,
-        func.count(User.id),
-    ).group_by(User.is_active, User.role).all()
+    user_rows = db.execute(
+        select(
+            User.is_active,
+            User.role,
+            func.count(User.id),
+        ).group_by(User.is_active, User.role)
+    ).all()
     total_users = sum(c for _, _, c in user_rows)
     active_users = sum(c for active, _, c in user_rows if str(active) == "1")
     doctor_count = sum(c for _, role, c in user_rows if role == UserRole.DOCTOR)
     admin_count = sum(c for _, role, c in user_rows if role == UserRole.ADMIN)
 
     # 咨询统计：单条GROUP BY同时得到总量/完成量/按Agent分布
-    consultation_rows = db.query(
-        Consultation.status,
-        Consultation.agent_type,
-        func.count(Consultation.id),
-    ).group_by(Consultation.status, Consultation.agent_type).all()
+    consultation_rows = db.execute(
+        select(
+            Consultation.status,
+            Consultation.agent_type,
+            func.count(Consultation.id),
+        ).group_by(Consultation.status, Consultation.agent_type)
+    ).all()
     total_consultations = sum(c for _, _, c in consultation_rows)
     completed_consultations = sum(
         c for status, _, c in consultation_rows if status == ConsultationStatus.COMPLETED
@@ -250,11 +255,13 @@ def get_data_stats(db: Session = Depends(get_db)):
             agent_stats[agent_type.value] += c
 
     # 知识文档统计：单条GROUP BY
-    doc_rows = db.query(
-        KnowledgeDocument.is_indexed,
-        func.count(KnowledgeDocument.id),
-        func.sum(KnowledgeDocument.file_size),
-    ).group_by(KnowledgeDocument.is_indexed).all()
+    doc_rows = db.execute(
+        select(
+            KnowledgeDocument.is_indexed,
+            func.count(KnowledgeDocument.id),
+            func.sum(KnowledgeDocument.file_size),
+        ).group_by(KnowledgeDocument.is_indexed)
+    ).all()
     total_docs = sum(c for _, c, _ in doc_rows)
     indexed_docs = sum(c for idx, c, _ in doc_rows if str(idx) == "1")
     total_file_size = sum(sz or 0 for _, _, sz in doc_rows)
@@ -409,8 +416,8 @@ def export_report(
 ):
     """导出系统报告（支持 JSON / CSV 格式）"""
     # 单表最多导出 MAX_EXPORT_ROWS 行，超出部分截断并告警（避免全表加载导致内存溢出/超时）
-    def _limited_rows(query, section: str):
-        rows = query.limit(MAX_EXPORT_ROWS + 1).all()
+    def _limited_rows(stmt, section: str):
+        rows = db.execute(stmt.limit(MAX_EXPORT_ROWS + 1)).all()
         if len(rows) > MAX_EXPORT_ROWS:
             app_logger.warning(
                 f"导出报告 {section} 数据超过上限 {MAX_EXPORT_ROWS} 行，已截断"
@@ -423,7 +430,7 @@ def export_report(
     report_data["version"] = settings.APP_VERSION
 
     if "users" in request.sections:
-        users = _limited_rows(db.query(User).order_by(User.created_at.desc()), "users")
+        users = _limited_rows(select(User).order_by(User.created_at.desc()), "users")
         report_data["users"] = [
             {
                 "id": u.id,
@@ -433,14 +440,14 @@ def export_report(
                 "is_active": str(u.is_active) in ("1", "true", "True"),
                 "created_at": u.created_at.isoformat() if u.created_at else "",
             }
-            for u in users
+            for (u,) in users
         ]
 
     if "consultations" in request.sections:
         # 仅取元数据列并限制行数：Consultation 实体含完整对话 messages JSON，
         # 全量加载会造成百倍内存放大（与 users/knowledge 段的导出策略一致）
         consultations = _limited_rows(
-            db.query(
+            select(
                 Consultation.id,
                 Consultation.user_id,
                 Consultation.agent_type,
@@ -462,7 +469,7 @@ def export_report(
 
     if "knowledge" in request.sections:
         docs = _limited_rows(
-            db.query(KnowledgeDocument).order_by(KnowledgeDocument.created_at.desc()),
+            select(KnowledgeDocument).order_by(KnowledgeDocument.created_at.desc()),
             "knowledge_documents",
         )
         report_data["knowledge_documents"] = [
@@ -475,7 +482,7 @@ def export_report(
                 "file_size": d.file_size or 0,
                 "created_at": d.created_at.isoformat() if d.created_at else "",
             }
-            for d in docs
+            for (d,) in docs
         ]
 
     if "system" in request.sections:
