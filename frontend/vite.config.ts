@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => ({
         // Vite 6 / Rollup 4：避免循环依赖，底层工具包跟随其消费者分块
         manualChunks(id) {
           // 图谱可视化（含整个d3家族，体积大）
-          if (id.includes('node_modules/react-force-graph') || id.includes('node_modules/force-graph') || id.includes('node_modules/d3-') || id.includes('node_modules/d3-')) {
+          if (id.includes('node_modules/react-force-graph') || id.includes('node_modules/force-graph') || id.includes('node_modules/d3-')) {
             return 'graph-viz'
           }
           // Markdown渲染链（unified/remark/micromark全家桶，稳定依赖独立分包）

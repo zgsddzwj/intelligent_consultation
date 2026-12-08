@@ -59,11 +59,11 @@ let isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     isOnline = true
-    console.info('[API] 网络已恢复')
+    if (import.meta.env.DEV) console.info('[API] 网络已恢复')
   })
   window.addEventListener('offline', () => {
     isOnline = false
-    console.warn('[API] 网络已断开')
+    if (import.meta.env.DEV) console.warn('[API] 网络已断开')
   })
 }
 
