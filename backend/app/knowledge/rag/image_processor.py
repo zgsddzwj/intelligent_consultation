@@ -21,7 +21,20 @@ class ImageProcessor:
     def __init__(self):
         self.ocr_enabled = True
         self.multimodal_enabled = True
+        self._vision_client = None
         self._init_ocr()
+
+    def _get_vision_client(self):
+        """复用OpenAI兼容视觉模型客户端（连接池，避免每次调用重建）"""
+        if self._vision_client is None:
+            from openai import OpenAI
+            self._vision_client = OpenAI(
+                api_key=settings.SILICONFLOW_API_KEY,
+                base_url=settings.SILICONFLOW_BASE_URL,
+                timeout=30,
+                max_retries=2,
+            )
+        return self._vision_client
     
     def _init_ocr(self):
         """初始化OCR工具"""
@@ -172,14 +185,8 @@ class ImageProcessor:
             
             image_base64 = base64.b64encode(image_bytes).decode('utf-8')
             
-            # 使用硟基流动视觉模型（OpenAI兼容格式）
-            from openai import OpenAI
-            client = OpenAI(
-                api_key=settings.SILICONFLOW_API_KEY,
-                base_url=settings.SILICONFLOW_BASE_URL,
-                timeout=30,
-                max_retries=2,
-            )
+            # 使用硟基流动视觉模型（OpenAI兼容格式，客户端复用）
+            client = self._get_vision_client()
             
             messages = [
                 {
