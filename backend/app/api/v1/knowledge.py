@@ -2,6 +2,7 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Response
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.dependencies import get_db, require_roles, ServiceFactory
 from app.services.milvus_service import get_milvus_service
@@ -216,23 +217,25 @@ async def download_document(
     """下载文档"""
     try:
         # 查询文档
-        doc = db.query(KnowledgeDocument).filter(KnowledgeDocument.id == document_id).first()
+        doc = db.scalar(select(KnowledgeDocument).where(KnowledgeDocument.id == document_id))
         if not doc:
             raise HTTPException(status_code=404, detail="文档不存在")
-        
+
         # 如果使用预签名URL
         if use_presigned_url and doc.object_storage_key:
-            url = object_storage_service.get_download_url(doc.object_storage_key, expires)
+            url = await asyncio.to_thread(
+                object_storage_service.get_download_url, doc.object_storage_key, expires
+            )
             return {"download_url": url, "expires_in": expires}
-        
-        # 直接下载
+
+        # 直接下载（对象存储/本地文件均为阻塞IO，移入线程池）
         if doc.object_storage_key:
-            # 从对象存储下载
-            file_data = object_storage_service.download_document(doc.object_storage_key)
+            file_data = await asyncio.to_thread(
+                object_storage_service.download_document, doc.object_storage_key
+            )
         elif doc.file_path and os.path.exists(doc.file_path):
             # 向后兼容：从本地文件系统读取
-            with open(doc.file_path, "rb") as f:
-                file_data = f.read()
+            file_data = await asyncio.to_thread(Path(doc.file_path).read_bytes)
         else:
             raise HTTPException(status_code=404, detail="文档文件不存在")
         
@@ -262,30 +265,30 @@ async def delete_document(
     """删除文档"""
     try:
         # 查询文档
-        doc = db.query(KnowledgeDocument).filter(KnowledgeDocument.id == document_id).first()
+        doc = db.scalar(select(KnowledgeDocument).where(KnowledgeDocument.id == document_id))
         if not doc:
             raise HTTPException(status_code=404, detail="文档不存在")
-        
-        # 1. 删除对象存储中的文件
+
+        # 1. 删除对象存储中的文件（阻塞IO，移入线程池）
         if doc.object_storage_key:
             try:
-                object_storage_service.delete_document(doc.object_storage_key)
+                await asyncio.to_thread(object_storage_service.delete_document, doc.object_storage_key)
             except Exception as e:
                 app_logger.warning(f"删除对象存储文件失败: {e}")
-        
+
         # 2. 删除本地文件（向后兼容）
         if doc.file_path and os.path.exists(doc.file_path):
             try:
                 os.unlink(doc.file_path)
             except Exception as e:
                 app_logger.warning(f"删除本地文件失败: {e}")
-        
-        # 3. 删除Milvus中的向量（可选）
+
+        # 3. 删除Milvus中的向量（可选，阻塞IO移入线程池）
         if delete_vectors:
             try:
                 milvus = get_milvus_service()
                 # 尝试删除向量，服务内部会自动处理重连
-                milvus.delete_by_document_id(doc.id)
+                await asyncio.to_thread(milvus.delete_by_document_id, doc.id)
                 app_logger.info(f"已删除文档 {doc.id} 在 Milvus 中的向量")
             except Exception as e:
                 app_logger.warning(f"删除向量失败（文档仍会从库中删除）: {e}")
