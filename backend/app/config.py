@@ -260,6 +260,19 @@ class Settings(BaseSettings):
                 RuntimeWarning
             )
 
+        # 生产环境 LLM 出口配置校验：直连硅基流动必须有API Key，否则启动即报错
+        # （经 Higress 网关转发时密钥由网关管理，无需本机配置）
+        if (
+            self.ENVIRONMENT == "production"
+            and self.LLM_PROVIDER == "siliconflow"
+            and not self.HIGRESS_ENABLED
+            and not (self.SILICONFLOW_API_KEY or "").strip()
+        ):
+            raise ValueError(
+                "生产环境直连硅基流动必须配置 SILICONFLOW_API_KEY！"
+                "请在 .env 文件或环境变量中设置，或启用 HIGRESS_ENABLED 走网关转发"
+            )
+
         return self
 
 @lru_cache()
