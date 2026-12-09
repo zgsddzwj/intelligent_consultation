@@ -11,56 +11,21 @@ from app.config import get_settings
 from app.infrastructure.retry import retry
 from app.common.exceptions import LLMServiceException, ErrorCode
 from app.prompts import ImagePrompts, KnowledgePrompts
-from app.services.higress_client import higress_client
+from app.services.openai_client_factory import get_cached_openai_client
 import asyncio
 import base64
 import json
 import re
-import threading
 import time
 
 settings = get_settings()
 
 router = APIRouter()
 
-# 视觉模型客户端单例（避免每次请求重建HTTP连接池）
-_vision_client = None
-_vision_client_lock = threading.Lock()
-
 
 def _get_vision_client():
-    """获取硅基流动视觉模型客户端（线程安全懒加载单例）
-    
-    当 Higress AI 网关启用时，通过网关转发视觉模型请求。
-    """
-    global _vision_client
-    if _vision_client is None:
-        with _vision_client_lock:
-            if _vision_client is None:
-                from openai import OpenAI
-                # Higress 网关模式：视觉模型请求走网关
-                if higress_client.enabled:
-                    gateway_config = higress_client.get_openai_client_config("vision")
-                    if gateway_config:
-                        app_logger.info(
-                            f"视觉模型客户端使用 Higress 网关: base_url={gateway_config.get('base_url')}"
-                        )
-                        _vision_client = OpenAI(
-                            api_key=settings.SILICONFLOW_API_KEY,
-                            base_url=gateway_config["base_url"],
-                            timeout=gateway_config.get("timeout", 30),
-                            max_retries=gateway_config.get("max_retries", 2),
-                            default_headers=gateway_config.get("default_headers"),
-                        )
-                        return _vision_client
-                # 直连模式
-                _vision_client = OpenAI(
-                    api_key=settings.SILICONFLOW_API_KEY,
-                    base_url=settings.SILICONFLOW_BASE_URL,
-                    timeout=30,
-                    max_retries=2,
-                )
-    return _vision_client
+    """获取硅基流动视觉模型客户端（统一工厂缓存单例，网关/直连自动切换）"""
+    return get_cached_openai_client("vision", timeout=30, max_retries=2)
 
 
 # ==================== 请求/响应模型 ====================

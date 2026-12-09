@@ -9,7 +9,6 @@ from typing import List, Dict, Optional, Any, AsyncGenerator, Tuple
 import time
 import asyncio
 import threading
-from openai import OpenAI, AsyncOpenAI
 from app.config import get_settings
 from app.utils.logger import app_logger
 from app.infrastructure.retry import retry
@@ -17,7 +16,7 @@ from app.common.exceptions import LLMServiceException, ErrorCode
 from app.services.langfuse_service import langfuse_service
 from app.infrastructure.monitoring import track_llm_request, track_llm_cache_hit
 from app.prompts import ConsultationPrompts, AgentPrompts
-from app.services.higress_client import higress_client
+from app.services.openai_client_factory import create_openai_client
 
 settings = get_settings()
 
@@ -151,40 +150,12 @@ class LLMConnectionPool:
 
     def _create_client(self, provider: str):
         if provider == "siliconflow":
-            # Higress 网关模式：通过网关转发请求
-            if higress_client.enabled:
-                gateway_config = higress_client.get_openai_client_config("chat")
-                if gateway_config:
-                    app_logger.info(
-                        f"LLM 连接池使用 Higress 网关: base_url={gateway_config.get('base_url')}"
-                    )
-                    sync_client = OpenAI(
-                        api_key=settings.SILICONFLOW_API_KEY,
-                        base_url=gateway_config["base_url"],
-                        timeout=gateway_config.get("timeout", DEFAULT_REQUEST_TIMEOUT),
-                        max_retries=gateway_config.get("max_retries", 1),
-                        default_headers=gateway_config.get("default_headers"),
-                    )
-                    async_client = AsyncOpenAI(
-                        api_key=settings.SILICONFLOW_API_KEY,
-                        base_url=gateway_config["base_url"],
-                        timeout=gateway_config.get("timeout", DEFAULT_REQUEST_TIMEOUT),
-                        max_retries=gateway_config.get("max_retries", 1),
-                        default_headers=gateway_config.get("default_headers"),
-                    )
-                    return (sync_client, async_client)
-            # 直连模式
-            sync_client = OpenAI(
-                api_key=settings.SILICONFLOW_API_KEY,
-                base_url=settings.SILICONFLOW_BASE_URL,
-                timeout=DEFAULT_REQUEST_TIMEOUT,
-                max_retries=1,
+            # 网关/直连配置解析统一收敛在 openai_client_factory
+            sync_client = create_openai_client(
+                "chat", timeout=DEFAULT_REQUEST_TIMEOUT, max_retries=1
             )
-            async_client = AsyncOpenAI(
-                api_key=settings.SILICONFLOW_API_KEY,
-                base_url=settings.SILICONFLOW_BASE_URL,
-                timeout=DEFAULT_REQUEST_TIMEOUT,
-                max_retries=1,
+            async_client = create_openai_client(
+                "chat", timeout=DEFAULT_REQUEST_TIMEOUT, max_retries=1, async_mode=True
             )
             return (sync_client, async_client)
         return None

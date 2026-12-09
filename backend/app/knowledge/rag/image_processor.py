@@ -11,30 +11,22 @@ import pdfplumber
 from app.utils.logger import app_logger
 from app.prompts import ImagePrompts, KnowledgePrompts
 from app.config import get_settings
+from app.services.openai_client_factory import get_cached_openai_client
 
 settings = get_settings()
 
 
 class ImageProcessor:
     """图片处理器 - 处理PDF中的图片"""
-    
+
     def __init__(self):
         self.ocr_enabled = True
         self.multimodal_enabled = True
-        self._vision_client = None
         self._init_ocr()
 
     def _get_vision_client(self):
-        """复用OpenAI兼容视觉模型客户端（连接池，避免每次调用重建）"""
-        if self._vision_client is None:
-            from openai import OpenAI
-            self._vision_client = OpenAI(
-                api_key=settings.SILICONFLOW_API_KEY,
-                base_url=settings.SILICONFLOW_BASE_URL,
-                timeout=30,
-                max_retries=2,
-            )
-        return self._vision_client
+        """复用OpenAI兼容视觉模型客户端（统一工厂缓存单例）"""
+        return get_cached_openai_client("vision", timeout=30, max_retries=2)
     
     def _init_ocr(self):
         """初始化OCR工具"""
