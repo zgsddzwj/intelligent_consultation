@@ -1,10 +1,15 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { visualizer } from 'rollup-plugin-visualizer'
 import path from 'node:path'
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  // 代理目标默认本机后端，可通过 .env 的 VITE_API_PROXY_TARGET 覆盖
+  const env = loadEnv(mode, process.cwd(), '')
+  const apiProxyTarget = env.VITE_API_PROXY_TARGET || 'http://localhost:8088'
+
+  return {
   plugins: [
     react(),
     // 仅在 ANALYZE=true 时启用包体积分析
@@ -18,11 +23,11 @@ export default defineConfig(({ mode }) => ({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:8088',
+        target: apiProxyTarget,
         changeOrigin: true,
       },
       '/voice_files': {
-        target: 'http://localhost:8088',
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },
@@ -130,4 +135,5 @@ export default defineConfig(({ mode }) => ({
       'zustand',
     ],
   },
-}))
+  }
+})
