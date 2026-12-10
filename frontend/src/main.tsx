@@ -207,6 +207,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 )
 
 if (import.meta.env.DEV) {
+  // eslint-disable-next-line no-console -- 开发环境启动横幅
   console.log(
     '%c🏥 智能医疗管家平台 %cv3.4.0',
     'color: #2563eb; font-size: 20px; font-weight: bold;',

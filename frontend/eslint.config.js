@@ -24,6 +24,8 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       '@typescript-eslint/no-explicit-any': 'off',
+      // 防止调试日志混入生产构建（terser 已配置 drop_console 兜底）；warn/error 保留用于运行时诊断
+      'no-console': ['warn', { allow: ['warn', 'error'] }],
     },
   },
 )

@@ -59,6 +59,7 @@ let isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     isOnline = true
+    // eslint-disable-next-line no-console -- 开发环境网络状态提示
     if (import.meta.env.DEV) console.info('[API] 网络已恢复')
   })
   window.addEventListener('offline', () => {
@@ -137,6 +138,7 @@ apiClient.interceptors.request.use(
     config._retryCount = config._retryCount || 0
 
     if (import.meta.env.DEV) {
+      // eslint-disable-next-line no-console -- 开发环境请求日志
       console.log(
         `%c[API] ${config.method?.toUpperCase()} ${config.url}`,
         'color: #667eea; font-weight: 600;',
