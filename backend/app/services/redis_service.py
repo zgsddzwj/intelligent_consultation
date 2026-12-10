@@ -282,11 +282,12 @@ class RedisServiceOptimized:
             # 异步连接池需要在事件循环中关闭
             try:
                 import asyncio
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
+                try:
+                    loop = asyncio.get_running_loop()
                     loop.create_task(self.async_pool.disconnect())
-                else:
-                    loop.run_until_complete(self.async_pool.disconnect())
+                except RuntimeError:
+                    # 无运行中事件循环（同步关闭场景），临时起一个完成断连
+                    asyncio.run(self.async_pool.disconnect())
             except Exception as e:
                 app_logger.debug(f"Redis异步连接池关闭跳过: {e}")
             app_logger.info("Redis异步连接池已关闭")

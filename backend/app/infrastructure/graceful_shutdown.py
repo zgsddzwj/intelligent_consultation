@@ -30,9 +30,10 @@ class GracefulShutdownManager:
         app_logger.debug(f"注册关闭钩子: {handler_name}")
 
     def setup_signal_handlers(self):
-        """设置信号处理器"""
+        """设置信号处理器（add_signal_handler 要求存在运行中的事件循环）"""
+        loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            asyncio.get_event_loop().add_signal_handler(
+            loop.add_signal_handler(
                 sig, lambda s=sig: asyncio.create_task(self._handle_signal(s))
             )
         app_logger.info("优雅关闭信号处理器已设置")

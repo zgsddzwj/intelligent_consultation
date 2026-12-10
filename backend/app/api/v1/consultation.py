@@ -226,7 +226,7 @@ async def chat(
 ):
     """发送咨询消息 - 增强版（含完整错误处理和数据库持久化）"""
     consultation_id = 0
-    start_time = asyncio.get_event_loop().time()
+    start_time = asyncio.get_running_loop().time()
     owner_user_id = _resolve_owner_id(current_user, request.user_id)
 
     try:
