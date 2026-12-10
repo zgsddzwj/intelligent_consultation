@@ -241,7 +241,7 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8088
 # 前端
 cd frontend
 npm install
-npm run dev  # http://localhost:3000
+npm run dev  # http://localhost:3000（dev代理默认转发到 localhost:8088，可通过 .env 的 VITE_API_PROXY_TARGET 覆盖）
 ```
 
 ### 最小可运行配置
