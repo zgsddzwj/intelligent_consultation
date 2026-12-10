@@ -1,5 +1,5 @@
 """Agent管理API - 增强版（统一响应格式、标准化错误处理、健康检查聚合）"""
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional

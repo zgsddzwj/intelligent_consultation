@@ -6,14 +6,13 @@ import json
 from typing import Optional, List
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import select, or_, text, func
 
-from app.dependencies import get_db, get_user_repository, require_admin
-from app.infrastructure.repositories.user_repository import UserRepository
+from app.dependencies import get_db, require_admin
 from app.models.user import User, UserRole
 from app.models.consultation import Consultation, ConsultationStatus, AgentType
 from app.models.knowledge import KnowledgeDocument
@@ -304,7 +303,7 @@ def get_data_stats(db: Session = Depends(get_db)):
 @router.get("/security/config", response_model=SecurityConfigResponse, summary="安全配置")
 def get_security_config():
     """获取当前安全配置（脱敏展示）"""
-    from app.common.rbac import ROLE_PERMISSIONS, Permission
+    from app.common.rbac import ROLE_PERMISSIONS
 
     role_permissions = {}
     for role, perms in ROLE_PERMISSIONS.items():

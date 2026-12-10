@@ -1,6 +1,5 @@
 """依赖注入 - 增强版（异步支持、连接池管理、服务工厂模式）"""
-from typing import Generator, Optional, Callable
-from functools import lru_cache
+from typing import Generator, Optional
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 import threading

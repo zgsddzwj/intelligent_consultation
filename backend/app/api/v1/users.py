@@ -6,7 +6,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from app.dependencies import get_db, get_user_repository, get_current_user
 from app.infrastructure.repositories.user_repository import UserRepository
-from app.models.user import User, UserRole
+from app.models.user import UserRole
 from app.utils.security import get_password_hash, verify_password, create_access_token
 from app.common.exceptions import UnauthorizedException
 from app.utils.logger import app_logger

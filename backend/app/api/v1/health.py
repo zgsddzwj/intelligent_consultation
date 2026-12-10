@@ -2,16 +2,13 @@
 import time
 import asyncio
 import threading
-from typing import Dict, Any, List, Optional
-from fastapi import APIRouter, Depends, status
-from sqlalchemy.orm import Session
+from typing import Dict, Any
+from fastapi import APIRouter, status
 from sqlalchemy import text
-from app.dependencies import get_db
 from app.services.redis_service import redis_service
 from app.services.milvus_service import get_milvus_service
 from app.knowledge.graph.neo4j_client import get_neo4j_client
 from app.config import get_settings
-from app.utils.logger import app_logger
 
 router = APIRouter()
 settings = get_settings()
