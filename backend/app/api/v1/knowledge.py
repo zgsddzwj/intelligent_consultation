@@ -124,17 +124,19 @@ async def upload_document(
                 temp_file.write(file_content)
                 temp_file_path = temp_file.name
             
-            # 处理文档
-            chunks = _get_document_processor().process_document(temp_file_path, source=source)
-            
+            # 处理文档（文档解析为CPU/IO密集操作，移入线程池）
+            chunks = await asyncio.to_thread(
+                _get_document_processor().process_document, temp_file_path, source=source
+            )
+
         finally:
             # 清理临时文件
             if temp_file_path and os.path.exists(temp_file_path):
                 os.unlink(temp_file_path)
-        
+
         if not chunks:
-            # 如果处理失败，删除已上传的文件
-            object_storage_service.delete_document(object_key)
+            # 如果处理失败，删除已上传的文件（阻塞IO移入线程池）
+            await asyncio.to_thread(object_storage_service.delete_document, object_key)
             raise HTTPException(status_code=400, detail="文档处理失败，无法提取内容")
         
         # 4. 向量化并存储（嵌入计算密集，移入线程池）
@@ -178,13 +180,15 @@ async def upload_document(
         doc.vector_id = str(vector_ids[0]) if vector_ids else None
         db.commit()
         
-        # 8. 事件驱动：从文档中抽取实体并增量更新知识图谱
+        # 8. 事件驱动：从文档中抽取实体并增量更新知识图谱（内部含LLM调用，移入线程池）
         kg_update_stats = None
         try:
             from app.services.kg_update_service import get_kg_update_service
             kg_service = get_kg_update_service()
             doc_text = "\n\n".join(texts)
-            kg_update_stats = kg_service.update_from_document(doc_text, source=file.filename)
+            kg_update_stats = await asyncio.to_thread(
+                kg_service.update_from_document, doc_text, source=file.filename
+            )
             app_logger.info(f"文档上传触发KG更新: {kg_update_stats.get('entities_created', 0)} 实体, {kg_update_stats.get('relationships_created', 0)} 关系")
         except Exception as kg_err:
             app_logger.warning(f"文档上传后KG更新失败（不影响文档索引）: {kg_err}")
