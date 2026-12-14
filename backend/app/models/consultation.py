@@ -1,5 +1,5 @@
 """咨询记录模型"""
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Enum
+from sqlalchemy import Column, Integer, DateTime, ForeignKey, JSON, Enum
 from sqlalchemy.ext.mutable import MutableList, MutableDict
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship

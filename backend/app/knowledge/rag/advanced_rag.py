@@ -1,9 +1,8 @@
 """高级RAG系统 - 整合多路召回、Rerank、ML算法"""
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from app.knowledge.rag.multi_retrieval import MultiRetrieval
 from app.knowledge.rag.reranker import Reranker
 from app.knowledge.rag.ml_reranker import MLReranker
-from app.knowledge.ml.intent_classifier import IntentClassifier
 from app.dependencies import ServiceFactory
 from app.knowledge.ml.relevance_scorer import RelevanceScorer
 from app.knowledge.ml.query_understanding import QueryUnderstanding

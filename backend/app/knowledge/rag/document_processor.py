@@ -1,8 +1,7 @@
 """文档处理器 - 增强版，支持PDF图片解析"""
-import pdfplumber
 from docx import Document
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 import re
 from app.utils.logger import app_logger
 from app.knowledge.rag.image_processor import ImageProcessor

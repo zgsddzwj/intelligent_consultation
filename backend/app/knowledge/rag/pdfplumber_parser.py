@@ -1,7 +1,7 @@
 """pdfplumber PDF解析器实现"""
 import pdfplumber
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, Any
 from app.knowledge.rag.pdf_parser import BasePDFParser
 from app.knowledge.rag.image_processor import ImageProcessor
 from app.utils.logger import app_logger

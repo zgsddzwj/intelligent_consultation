@@ -1,8 +1,6 @@
 """结构感知分块器 - 基于标题层级和文档结构的智能分块"""
 import re
-from typing import List, Dict, Any, Optional, Tuple
-from pathlib import Path
-from app.utils.logger import app_logger
+from typing import List, Dict, Any, Optional
 
 
 class StructureAwareChunker:

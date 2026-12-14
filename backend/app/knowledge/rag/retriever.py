@@ -1,5 +1,5 @@
 """RAG检索器 - 增强版（查询扩展、混合检索策略、结果后处理）"""
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from app.knowledge.rag.embedder import Embedder
 from app.services.milvus_service import get_milvus_service
 from app.utils.logger import app_logger

@@ -17,7 +17,7 @@ Usage:
     status = verify_indexes()
 """
 from typing import List, Dict, Tuple
-from sqlalchemy import Index, text
+from sqlalchemy import text
 from app.database.session import engine
 from app.utils.logger import app_logger
 

@@ -1,5 +1,5 @@
 """知识图谱构建器"""
-from typing import Dict, List, Any
+from typing import Dict, Any
 from app.knowledge.graph.neo4j_client import get_neo4j_client
 from app.knowledge.graph.queries import CypherQueries
 from app.utils.logger import app_logger

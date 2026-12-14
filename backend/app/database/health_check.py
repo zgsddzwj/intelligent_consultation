@@ -8,9 +8,8 @@
 """
 import time
 import threading
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 from app.database.session import engine
 from app.utils.logger import app_logger
 

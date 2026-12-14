@@ -1,12 +1,11 @@
 """知识图谱检索器 - 从Neo4j检索相关实体和关系（优化版）"""
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from app.knowledge.graph.neo4j_client import get_neo4j_client
 from app.knowledge.graph.queries import CypherQueries
 from app.knowledge.ml.entity_recognizer import MedicalEntityRecognizer
 from app.knowledge.ml.query_strategy import QueryStrategySelector
 from app.knowledge.ml.relevance_scorer import RelevanceScorer
 from app.utils.logger import app_logger
-import re
 
 
 class KnowledgeGraphRetriever:

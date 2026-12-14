@@ -13,7 +13,6 @@ Example:
     ...     name = Column(String(50))
 """
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy import event
 from sqlalchemy.orm import declared_attr
 from datetime import datetime
 import uuid
@@ -37,7 +36,7 @@ class TimestampMixin:
     @declared_attr
     def created_at(cls):
         """记录创建时间"""
-        from sqlalchemy import Column, DateTime, func
+        from sqlalchemy import Column, DateTime
         return Column(
             DateTime, 
             default=datetime.utcnow, 
@@ -48,7 +47,7 @@ class TimestampMixin:
     @declared_attr
     def updated_at(cls):
         """记录最后更新时间"""
-        from sqlalchemy import Column, DateTime, func
+        from sqlalchemy import Column, DateTime
         return Column(
             DateTime, 
             default=datetime.utcnow, 

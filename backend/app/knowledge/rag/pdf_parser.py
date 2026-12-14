@@ -1,7 +1,6 @@
 """PDF解析器接口和工厂"""
 from abc import ABC, abstractmethod
-from typing import Dict, List, Any, Optional
-from pathlib import Path
+from typing import Dict, Any, Optional
 from app.config import get_settings
 from app.utils.logger import app_logger
 

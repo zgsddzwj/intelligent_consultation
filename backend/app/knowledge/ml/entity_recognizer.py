@@ -1,5 +1,5 @@
 """医疗实体识别器 - 使用LLM进行NER"""
-from typing import List, Dict, Any, Optional
+from typing import List, Dict
 from collections import OrderedDict
 from app.utils.logger import app_logger
 from app.prompts import KnowledgePrompts

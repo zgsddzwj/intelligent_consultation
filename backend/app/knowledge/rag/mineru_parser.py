@@ -3,7 +3,6 @@ import json
 import asyncio
 from pathlib import Path
 from typing import Dict, List, Any, Optional
-import pandas as pd
 from app.knowledge.rag.pdf_parser import BasePDFParser
 from app.knowledge.rag.mineru_client import mineru_client
 from app.knowledge.rag.ai_description_generator import ai_description_generator

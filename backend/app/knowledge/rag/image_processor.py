@@ -2,14 +2,13 @@
 
 统一使用硟基流动（SiliconFlow）多模态视觉模型，兼容 OpenAI API 格式。
 """
-from typing import List, Dict, Any, Optional
-from pathlib import Path
+from typing import List, Dict, Any
 import base64
 import io
 from PIL import Image
 import pdfplumber
 from app.utils.logger import app_logger
-from app.prompts import ImagePrompts, KnowledgePrompts
+from app.prompts import ImagePrompts
 from app.config import get_settings
 from app.services.openai_client_factory import get_cached_openai_client
 

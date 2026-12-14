@@ -1,7 +1,6 @@
 """Reranker - BGE-Reranker模型集成"""
 from typing import List, Dict, Any, Optional
 from app.utils.logger import app_logger
-import os
 import threading
 
 

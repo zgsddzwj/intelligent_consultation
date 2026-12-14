@@ -1,10 +1,9 @@
 """多路召回融合器 - 整合向量、BM25、语义、图谱检索"""
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from app.knowledge.rag.retriever import Retriever
 from app.knowledge.rag.bm25_retriever import BM25Retriever
 from app.knowledge.rag.semantic_retriever import SemanticRetriever
 from app.knowledge.rag.kg_retriever import KnowledgeGraphRetriever
-from app.services.milvus_service import get_milvus_service
 from app.utils.logger import app_logger
 from collections import defaultdict
 

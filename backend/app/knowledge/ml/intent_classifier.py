@@ -1,5 +1,5 @@
 """意图分类器 - 使用SVM进行医疗查询意图分类"""
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 import numpy as np
 from app.utils.logger import app_logger
 import pickle

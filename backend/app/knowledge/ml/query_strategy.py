@@ -1,5 +1,5 @@
 """查询策略选择器 - 根据问题类型自动选择查询策略"""
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from app.utils.logger import app_logger
 import re
 

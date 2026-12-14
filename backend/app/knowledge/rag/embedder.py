@@ -4,7 +4,6 @@
 """
 import hashlib
 import json
-import threading
 from typing import List, Optional, Dict, Any
 from app.config import get_settings
 from app.services.openai_client_factory import get_cached_openai_client

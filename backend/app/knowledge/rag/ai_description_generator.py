@@ -1,7 +1,5 @@
 """AI描述生成器 - 为表格和图片生成描述"""
 import asyncio
-import time
-import json
 from typing import Dict, Any, Optional, List
 from app.config import get_settings
 from app.utils.logger import app_logger

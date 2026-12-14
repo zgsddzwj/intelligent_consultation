@@ -1,5 +1,5 @@
 """相关性评分器 - 对知识图谱结果进行排序"""
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from app.utils.logger import app_logger
 import math
 

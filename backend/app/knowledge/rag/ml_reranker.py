@@ -3,7 +3,6 @@ from typing import List, Dict, Any, Optional
 import numpy as np
 from app.utils.logger import app_logger
 import pickle
-import os
 from pathlib import Path
 
 

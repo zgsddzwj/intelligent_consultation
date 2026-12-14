@@ -1,10 +1,9 @@
 """查询理解器 - 使用决策树进行查询分析和实体提取"""
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 import numpy as np
 from app.utils.logger import app_logger
 import pickle
 from pathlib import Path
-import re
 import jieba
 import jieba.analyse
 
