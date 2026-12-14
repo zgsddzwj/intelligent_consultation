@@ -434,6 +434,7 @@ git push origin feat/your-feature
 - [x] Higress AI 网关集成：多 LLM Provider 统一路由、负载均衡、故障转移、认证限流、可观测性
 - [x] 2026-10 专项优化 6 项：工具重试机制失效修复、移除咨询尾部无效 LLM 调用（token 成本减半）、限流中间件移入线程池并抵御伪造 IP、admin 端点移出事件循环、嵌入客户端连接池复用、导出报告防 OOM
 - [x] 2026-12 深度重构 8 项：全栈依赖升级（FastAPI 0.115+/Pydantic 2.9+/SQLAlchemy 2.0.50+/OpenAI 1.50+/LangChain 0.3/Vite 6/ESLint 9/Zustand 5/TS 5.7）、ESLint 9 Flat Config 迁移、tsconfig ES2023 升级、Repository 层 SQLAlchemy 2.0 select() API 迁移、LLM 服务引入 AsyncOpenAI 双客户端、Redis 服务新增异步客户端+双连接池
+- [x] 2026-12 轻量优化 6 项：后端分层清理无用导入（agents / API / 公共 / database / knowledge / services / infrastructure / utils）、Prompt 安全守卫输出审查正则改为模块级预编译、Vite 预构建声明懒加载路由重依赖（react-markdown / remark-gfm / react-force-graph-2d）避免开发时二次预构建刷新
 
 ### 📋 规划中
 - [ ] 移动端 App (React Native / Flutter)
