@@ -1,5 +1,4 @@
 """全局异常处理器"""
-import json
 import traceback
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
@@ -7,16 +6,6 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.common.exceptions import (
     BaseAppException,
-    BusinessException,
-    ValidationException,
-    NotFoundException,
-    UnauthorizedException,
-    ForbiddenException,
-    DatabaseException,
-    ExternalServiceException,
-    RateLimitException,
-    CacheException,
-    ConfigException,
     ErrorCode,
     HTTP_STATUS_MAP,
 )

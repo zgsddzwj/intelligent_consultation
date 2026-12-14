@@ -2,7 +2,7 @@
 import asyncio
 import ipaddress
 import time
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse

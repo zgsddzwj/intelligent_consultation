@@ -1,6 +1,6 @@
 """事务管理工具"""
 from functools import wraps
-from typing import Callable, Any, Tuple
+from typing import Callable, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 from contextlib import contextmanager

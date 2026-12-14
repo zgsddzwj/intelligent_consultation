@@ -1,6 +1,5 @@
 """API中间件 - 增强版（慢请求告警、请求体大小限制、结构化日志、性能指标）"""
 import time
-import json
 from typing import Optional, Dict, Any
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware

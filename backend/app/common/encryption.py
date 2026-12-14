@@ -2,7 +2,6 @@
 from cryptography.fernet import Fernet
 from typing import Optional
 import base64
-import os
 from app.config import get_settings
 from app.utils.logger import app_logger
 

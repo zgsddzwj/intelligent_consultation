@@ -1,8 +1,8 @@
 """RBAC（基于角色的访问控制）"""
 from enum import Enum
-from typing import List, Optional, Set
+from typing import Set
 from functools import wraps
-from fastapi import HTTPException, status, Depends
+from fastapi import HTTPException, status
 from app.models.user import UserRole
 from app.utils.logger import app_logger
 

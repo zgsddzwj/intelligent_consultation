@@ -5,7 +5,6 @@ import time
 from typing import Optional
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
 from app.utils.logger import app_logger
 
 # 请求ID上下文变量
