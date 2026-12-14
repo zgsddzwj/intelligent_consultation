@@ -3,7 +3,6 @@ from typing import Dict, Any, Optional
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from app.agents.base import BaseAgent
-from app.agents.tools.rag_tool import RAGTool
 from app.dependencies import ServiceFactory
 from app.agents.tools.knowledge_graph_tool import KnowledgeGraphTool
 from app.knowledge.ml.entity_recognizer import MedicalEntityRecognizer

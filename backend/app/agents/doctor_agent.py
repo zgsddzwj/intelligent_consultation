@@ -1,9 +1,7 @@
 """医生Agent"""
 from typing import Dict, Any, Optional
 import time
-import asyncio
 from app.agents.base import BaseAgent
-from app.agents.tools.rag_tool import RAGTool
 from app.dependencies import ServiceFactory
 from app.agents.tools.knowledge_graph_tool import KnowledgeGraphTool
 from app.agents.tools.diagnosis_tool import DiagnosisTool

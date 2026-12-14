@@ -1,7 +1,6 @@
 """诊断辅助工具"""
 from typing import Dict, Any, List
 from app.utils.logger import app_logger
-import re
 
 
 class DiagnosisTool:

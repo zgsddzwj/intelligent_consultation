@@ -1,8 +1,7 @@
 """客服Agent"""
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 import time
 from app.agents.base import BaseAgent
-from app.agents.tools.rag_tool import RAGTool
 from app.dependencies import ServiceFactory
 from app.prompts import AgentPrompts
 from app.utils.logger import app_logger

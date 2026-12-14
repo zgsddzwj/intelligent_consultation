@@ -1,5 +1,5 @@
 """RAG检索工具 - 增强版，支持高级RAG"""
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 from app.knowledge.rag.hybrid_search import HybridSearch
 from app.knowledge.rag.advanced_rag import AdvancedRAG
 from app.utils.logger import app_logger

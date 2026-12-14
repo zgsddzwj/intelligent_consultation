@@ -1,5 +1,5 @@
 """运营Agent"""
-from typing import Dict, Any, List
+from typing import Dict, Any
 import time
 from app.agents.base import BaseAgent
 from app.prompts import OperationsPrompts

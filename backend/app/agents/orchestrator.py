@@ -1,12 +1,10 @@
 """Agent编排器 - 极致优化版（状态缓存、并行路由、执行统计、工作流可视化）"""
-import asyncio
 import copy
 import time
 import threading
 import hashlib
 import json
-from typing import Dict, Any, TypedDict, Annotated, Optional, List
-from functools import lru_cache
+from typing import Dict, Any, TypedDict, Annotated, Optional
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 
@@ -16,7 +14,6 @@ from app.agents.customer_service_agent import CustomerServiceAgent
 from app.agents.operations_agent import OperationsAgent
 from app.utils.logger import app_logger
 from app.config import get_settings
-from app.knowledge.ml.intent_classifier import IntentClassifier
 from app.dependencies import ServiceFactory
 from app.services.langfuse_service import langfuse_service
 from app.infrastructure.monitoring import track_consultation
