@@ -123,16 +123,20 @@ export default defineConfig(({ mode }) => {
       '@types': path.resolve(__dirname, './src/types'),
     },
   },
-  // 优化依赖预构建，加快冷启动
+  // 优化依赖预构建，加快冷启动；懒加载路由的重依赖一并声明，避免开发时首次进入页面触发二次预构建刷新
   optimizeDeps: {
     include: [
       'react',
       'react-dom',
       'react-router-dom',
       'antd',
+      '@ant-design/icons',
       '@tanstack/react-query',
       'axios',
       'zustand',
+      'react-markdown',
+      'remark-gfm',
+      'react-force-graph-2d',
     ],
   },
   }
