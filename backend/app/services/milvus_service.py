@@ -6,10 +6,9 @@ from pymilvus import (
     CollectionSchema,
     DataType,
     utility,
-    exceptions
 )
 from typing import List, Dict, Optional, Tuple
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 import json
 import time
 import threading

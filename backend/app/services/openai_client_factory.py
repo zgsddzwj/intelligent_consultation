@@ -4,7 +4,7 @@
 客户端创建逻辑：Higress 网关模式与直连模式的配置解析只在此实现一次。
 """
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from app.config import get_settings
 from app.services.higress_client import higress_client

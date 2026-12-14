@@ -1,6 +1,6 @@
 """数据验证器 - 增强版（环境校验、输入验证增强、医疗专用验证）"""
 import re
-from typing import List, Dict, Any, Tuple, Optional
+from typing import List, Dict, Any, Tuple
 
 
 class RiskKeywords:

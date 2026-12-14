@@ -1,5 +1,5 @@
 """咨询Repository"""
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.models.consultation import Consultation, ConsultationStatus, AgentType

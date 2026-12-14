@@ -1,7 +1,5 @@
 """反馈分析系统"""
 from typing import Dict, List, Any, Optional
-from app.utils.logger import app_logger
-from app.services.langfuse_service import langfuse_service
 
 
 class FeedbackAnalyzer:

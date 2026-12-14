@@ -1,5 +1,5 @@
 """语义缓存系统 - 基于embedding相似度缓存LLM响应"""
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 import time
 import numpy as np
 import json

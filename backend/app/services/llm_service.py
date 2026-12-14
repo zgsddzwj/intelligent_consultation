@@ -5,7 +5,7 @@
 支持通过 Higress AI 网关转发请求（HIGRESS_ENABLED=True 时启用），
 实现统一认证、限流、多模型路由和可观测性。
 """
-from typing import List, Dict, Optional, Any, AsyncGenerator, Tuple
+from typing import List, Dict, Optional, Any, Tuple
 import time
 import asyncio
 import threading

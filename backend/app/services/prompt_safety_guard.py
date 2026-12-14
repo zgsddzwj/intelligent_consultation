@@ -7,12 +7,10 @@
 4. 安全Prompt模板（系统级安全加固）
 """
 import re
-import json
 import time
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 from enum import Enum
-from app.utils.logger import app_logger
 from app.prompts import SafetyPrompts, MedicalDisclaimers
 
 

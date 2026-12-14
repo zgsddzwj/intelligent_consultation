@@ -1,5 +1,5 @@
 """用户Repository"""
-from typing import Optional, List
+from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.models.user import User

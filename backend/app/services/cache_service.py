@@ -6,7 +6,6 @@
 3. 使用哨兵对象区分「缓存未命中」和「缓存值为None」
 4. L2回源L1时自动设置较短TTL
 """
-import json
 import time
 import hashlib
 import threading

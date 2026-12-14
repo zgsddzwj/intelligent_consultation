@@ -288,7 +288,6 @@ def retry(
             raise last_exception
         
         # 判断是否为异步函数
-        import asyncio
         if asyncio.iscoroutinefunction(func):
             return async_wrapper
         else:

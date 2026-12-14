@@ -1,5 +1,5 @@
 """上下文压缩技术 - 使用LLM进行摘要和关键信息保留"""
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Optional
 from app.services.llm_service import llm_service
 from app.config import get_settings
 from app.utils.logger import app_logger

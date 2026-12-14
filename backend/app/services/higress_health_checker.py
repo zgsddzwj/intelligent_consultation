@@ -6,7 +6,6 @@
 
 可通过后台任务或定时触发器调用。
 """
-import time
 import threading
 import httpx
 from typing import Optional

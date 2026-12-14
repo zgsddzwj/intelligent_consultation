@@ -1,9 +1,8 @@
 """对象存储服务 - 支持MinIO/S3/OSS"""
-from typing import Optional, BinaryIO, List, Dict, Any
+from typing import Optional, List, Dict, Any
 import os
 import uuid
 from pathlib import Path
-from datetime import timedelta
 from app.config import get_settings
 from app.utils.logger import app_logger
 
