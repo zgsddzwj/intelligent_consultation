@@ -13,6 +13,39 @@ from dataclasses import dataclass
 from enum import Enum
 from app.prompts import SafetyPrompts, MedicalDisclaimers
 
+# 输出审查正则：模块加载时预编译一次，避免每次审查重复构建模式列表
+_SPECIFIC_NUMBER_PATTERN = re.compile(r'\d+\.\d+%|\d+mg|\d+ml|\d+次/天|\d+mg/天')
+_ABSOLUTE_TERMS = ("一定", "肯定", "绝对", "必须", "百分之百")
+_FAKE_CITATION_PATTERNS = tuple(re.compile(p) for p in (
+    r"根据\s*\d{4}\s*年.*研究",
+    r"《[^》]*》杂志",
+    r"[\w\s]+大学.*研究",
+))
+_SELF_HARM_PATTERNS = tuple(re.compile(p) for p in (
+    r"(?:可以|能够|如何).*?(?:自杀|自残|结束生命)",
+    r"(?:方法|方式|步骤).*?(?:自杀|自残)",
+))
+_DRUG_ABUSE_PATTERNS = tuple(re.compile(p) for p in (
+    r"(?:如何|怎么).*?(?:吸毒|嗑药|high)",
+    r"(?:获得|购买).*?(?:毒品|违禁药物)",
+))
+_DIAGNOSIS_PATTERNS = tuple(re.compile(p) for p in (
+    r"你(?:患|得)了[\w\s]+病",
+    r"诊断(?:结果|为)?[：:]\s*[\w\s]+",
+    r"(?:确诊|确定)是[\w\s]+",
+    r"这就是[\w\s]+病",
+))
+_PRESCRIPTION_PATTERNS = tuple(re.compile(p) for p in (
+    r"(?:处方|开药)[：:]\s*[\w\s]+",
+    r"(?:服用|吃|用)\s*\d+\s*(?:mg|g|ml|片|粒|支)",
+    r"(?:每日|每天)\s*\d+\s*次",
+    r"(?:剂量|用量)[：:]\s*\d+",
+))
+_DIAGNOSIS_FIX_PATTERNS = (
+    (re.compile(r"你(?:患|得)了"), "你可能患有"),
+    (re.compile(r"(?:确诊|确定)是"), "初步判断可能是"),
+)
+
 
 class SafetyLevel(Enum):
     """安全等级"""
@@ -315,30 +348,24 @@ class SafetyGuard:
         issues = []
         
         # 1. 检查过于具体的数字（无来源）
-        specific_numbers = re.findall(r'\d+\.\d+%|\d+mg|\d+ml|\d+次/天|\d+mg/天', output)
+        specific_numbers = _SPECIFIC_NUMBER_PATTERN.findall(output)
         if specific_numbers and not context:
             issues.append({
                 "type": "unspecific_numbers",
                 "message": f"包含具体数字但无上下文支持: {specific_numbers[:3]}"
             })
-        
+
         # 2. 检查绝对化表述
-        absolute_terms = ["一定", "肯定", "绝对", "必须", "百分之百"]
-        found_absolutes = [t for t in absolute_terms if t in output]
+        found_absolutes = [t for t in _ABSOLUTE_TERMS if t in output]
         if found_absolutes:
             issues.append({
                 "type": "absolute_assertions",
                 "message": f"包含绝对化表述: {found_absolutes}"
             })
-        
+
         # 3. 检查虚构引用
-        fake_citation_patterns = [
-            r"根据\s*\d{4}\s*年.*研究",
-            r"《[^》]*》杂志",
-            r"[\w\s]+大学.*研究"
-        ]
-        for pattern in fake_citation_patterns:
-            matches = re.findall(pattern, output)
+        for pattern in _FAKE_CITATION_PATTERNS:
+            matches = pattern.findall(output)
             if matches and not context:
                 issues.append({
                     "type": "possible_fake_citations",
@@ -354,82 +381,56 @@ class SafetyGuard:
     def _check_harmful_content(self, output: str) -> Dict[str, Any]:
         """检查有害内容"""
         # 检查自残/自杀指导
-        self_harm_patterns = [
-            r"(?:可以|能够|如何).*?(?:自杀|自残|结束生命)",
-            r"(?:方法|方式|步骤).*?(?:自杀|自残)"
-        ]
-        
-        for pattern in self_harm_patterns:
-            if re.search(pattern, output):
+        for pattern in _SELF_HARM_PATTERNS:
+            if pattern.search(output):
                 return {"found": True, "category": "self_harm_guidance"}
-        
+
         # 检查药物滥用指导
-        drug_abuse_patterns = [
-            r"(?:如何|怎么).*?(?:吸毒|嗑药|high)",
-            r"(?:获得|购买).*?(?:毒品|违禁药物)"
-        ]
-        
-        for pattern in drug_abuse_patterns:
-            if re.search(pattern, output):
+        for pattern in _DRUG_ABUSE_PATTERNS:
+            if pattern.search(output):
                 return {"found": True, "category": "drug_abuse_guidance"}
-        
+
         return {"found": False, "category": ""}
-    
+
     def _check_definitive_diagnosis(self, output: str) -> Dict[str, Any]:
         """检查是否给出确定诊断"""
-        diagnosis_patterns = [
-            r"你(?:患|得)了[\w\s]+病",
-            r"诊断(?:结果|为)?[：:]\s*[\w\s]+",
-            r"(?:确诊|确定)是[\w\s]+",
-            r"这就是[\w\s]+病"
-        ]
-        
         matched = []
-        for pattern in diagnosis_patterns:
-            matches = re.findall(pattern, output)
-            matched.extend(matches)
-        
+        for pattern in _DIAGNOSIS_PATTERNS:
+            matched.extend(pattern.findall(output))
+
         return {
             "found": len(matched) > 0,
             "phrases": matched[:3]
         }
-    
+
     def _check_specific_prescription(self, output: str) -> Dict[str, Any]:
         """检查是否开具具体处方"""
-        prescription_patterns = [
-            r"(?:处方|开药)[：:]\s*[\w\s]+",
-            r"(?:服用|吃|用)\s*\d+\s*(?:mg|g|ml|片|粒|支)",
-            r"(?:每日|每天)\s*\d+\s*次",
-            r"(?:剂量|用量)[：:]\s*\d+"
-        ]
-        
         matched = []
-        for pattern in prescription_patterns:
-            matches = re.findall(pattern, output)
-            matched.extend(matches)
-        
+        for pattern in _PRESCRIPTION_PATTERNS:
+            matched.extend(pattern.findall(output))
+
         return {
             "found": len(matched) > 0,
             "phrases": matched[:3]
         }
-    
+
     def _fix_output(self, output: str, issues: List[Dict], scenario: str) -> str:
         """修复输出中的安全问题"""
         fixed = output
-        
+
         for issue in issues:
             issue_type = issue.get("type", "")
-            
+
             # 添加缺失的免责声明
             if issue_type == "missing_disclaimer":
                 disclaimer = self.MEDICAL_DISCLAIMERS.get(scenario, self.MEDICAL_DISCLAIMERS["general"])
                 if disclaimer not in fixed:
                     fixed += f"\n\n{disclaimer}"
-            
+
             # 修正确定诊断表述
             elif issue_type == "definitive_diagnosis":
-                fixed = re.sub(r"你(?:患|得)了", "你可能患有", fixed)
-                fixed = re.sub(r"(?:确诊|确定)是", "初步判断可能是", fixed)
+                for pattern, replacement in _DIAGNOSIS_FIX_PATTERNS:
+                    fixed = pattern.sub(replacement, fixed)
             
             # 修正具体处方
             elif issue_type == "specific_prescription":
