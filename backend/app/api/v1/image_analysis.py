@@ -59,6 +59,15 @@ class MultimodalDiagnosisResponse(BaseModel):
 
 # ==================== 工具函数 ====================
 
+# LLM返回文本JSON提取正则（预编译）
+_MD_JSON_BLOCK_PATTERNS = (
+    re.compile(r'```json\s*(.*?)\s*```', re.DOTALL),
+    re.compile(r'```\s*(.*?)\s*```', re.DOTALL),
+)
+_OUTER_JSON_PATTERN = re.compile(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}')
+_MEDICAL_TERM_PATTERN = re.compile(r'\{\s*"term"\s*:\s*"[^"]+"\s*,\s*"type"\s*:\s*"[^"]+"\s*\}')
+
+
 def _extract_json_from_text(text: str) -> Optional[dict]:
     """
     从LLM返回的文本中提取JSON对象（多策略 fallback）
@@ -77,8 +86,8 @@ def _extract_json_from_text(text: str) -> Optional[dict]:
         pass
 
     # 策略2: 从Markdown代码块中提取JSON
-    for pattern in [r'```json\s*(.*?)\s*```', r'```\s*(.*?)\s*```']:
-        match = re.search(pattern, text, re.DOTALL)
+    for pattern in _MD_JSON_BLOCK_PATTERNS:
+        match = pattern.search(text)
         if match:
             try:
                 return json.loads(match.group(1).strip())
@@ -86,8 +95,7 @@ def _extract_json_from_text(text: str) -> Optional[dict]:
                 continue
 
     # 策略3: 正则提取最外层JSON对象
-    json_pattern = r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}'
-    for match_str in reversed(re.findall(json_pattern, text)):
+    for match_str in reversed(_OUTER_JSON_PATTERN.findall(text)):
         try:
             return json.loads(match_str)
         except (json.JSONDecodeError, TypeError):
@@ -108,8 +116,7 @@ def _parse_medical_terms_json(extraction_result: str) -> List[Dict[str, str]]:
 
     # 策略4: 逐条匹配 term 模式
     if extraction_result:
-        term_pattern = r'\{\s*"term"\s*:\s*"[^"]+"\s*,\s*"type"\s*:\s*"[^"]+"\s*\}'
-        term_matches = re.findall(term_pattern, extraction_result)
+        term_matches = _MEDICAL_TERM_PATTERN.findall(extraction_result)
         if term_matches:
             parsed_terms = []
             for tm in term_matches:
