@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   Select,
   Button,
@@ -148,12 +148,12 @@ export default function KnowledgeGraph() {
     message.info(`已选中: ${node.label}`)
   }
 
-  // 计算统计数据
-  const stats = {
+  // 计算统计数据（仅在图数据变化时重算，类型去重遍历全部节点）
+  const stats = useMemo(() => ({
     totalNodes: graphData.nodes.length,
     totalLinks: graphData.links.length,
     types: [...new Set(graphData.nodes.map(n => n.type))].length,
-  }
+  }), [graphData])
 
   return (
     <div className="page-container">
