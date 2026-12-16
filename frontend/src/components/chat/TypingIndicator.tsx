@@ -1,7 +1,9 @@
+import { memo } from 'react'
 import { Avatar } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
 
-export default function TypingIndicator() {
+/** 无 props 的静态组件，流式输出期间消息列表频繁重渲染，memo 可整体跳过 */
+function TypingIndicator() {
   return (
     <div
       className="animate-fade-in"
@@ -54,3 +56,5 @@ export default function TypingIndicator() {
     </div>
   )
 }
+
+export default memo(TypingIndicator)
