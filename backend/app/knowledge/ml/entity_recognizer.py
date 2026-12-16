@@ -6,6 +6,27 @@ from app.prompts import KnowledgePrompts
 import json
 import re
 
+# 实体识别正则（模块加载时预编译，回退抽取为每次调用热路径）
+_LLM_JSON_PATTERN = re.compile(r'\{[^{}]*\}', re.DOTALL)
+_ENTITY_PATTERNS = {
+    "diseases": (
+        re.compile(r'([一-龥]+(?:病|症|炎|癌|瘤|症候群))'),
+        re.compile(r'(高血压|糖尿病|心脏病|癌症|肿瘤|感冒|发烧)'),
+    ),
+    "symptoms": (
+        re.compile(r'([一-龥]*(?:痛|疼|热|烧|咳|吐|泻|晕|乏|累))'),
+        re.compile(r'(头痛|发热|咳嗽|疼痛|乏力|头晕|恶心|呕吐)'),
+    ),
+    "drugs": (
+        re.compile(r'([一-龥]+(?:药|片|胶囊|注射液|颗粒))'),
+        re.compile(r'(阿司匹林|布洛芬|青霉素|头孢)'),
+    ),
+    "examinations": (
+        re.compile(r'([一-龥]*(?:检查|化验|检测|CT|MRI|X光|B超))'),
+        re.compile(r'(血常规|尿常规|心电图|CT|MRI)'),
+    ),
+}
+
 
 class MedicalEntityRecognizer:
     """医疗实体识别器 - 使用LLM进行命名实体识别"""
@@ -97,7 +118,7 @@ class MedicalEntityRecognizer:
         
         try:
             # 尝试提取JSON
-            json_match = re.search(r'\{[^{}]*\}', response, re.DOTALL)
+            json_match = _LLM_JSON_PATTERN.search(response)
             if json_match:
                 json_str = json_match.group(0)
                 parsed = json.loads(json_str)
@@ -129,43 +150,10 @@ class MedicalEntityRecognizer:
             "departments": []
         }
         
-        # 常见医疗关键词模式
-        disease_patterns = [
-            r'([\u4e00-\u9fa5]+(?:病|症|炎|癌|瘤|症候群))',
-            r'(高血压|糖尿病|心脏病|癌症|肿瘤|感冒|发烧)'
-        ]
-        
-        symptom_patterns = [
-            r'([\u4e00-\u9fa5]*(?:痛|疼|热|烧|咳|吐|泻|晕|乏|累))',
-            r'(头痛|发热|咳嗽|疼痛|乏力|头晕|恶心|呕吐)'
-        ]
-        
-        drug_patterns = [
-            r'([\u4e00-\u9fa5]+(?:药|片|胶囊|注射液|颗粒))',
-            r'(阿司匹林|布洛芬|青霉素|头孢)'
-        ]
-        
-        exam_patterns = [
-            r'([\u4e00-\u9fa5]*(?:检查|化验|检测|CT|MRI|X光|B超))',
-            r'(血常规|尿常规|心电图|CT|MRI)'
-        ]
-        
         # 提取实体
-        for pattern in disease_patterns:
-            matches = re.findall(pattern, query)
-            entities["diseases"].extend(matches)
-        
-        for pattern in symptom_patterns:
-            matches = re.findall(pattern, query)
-            entities["symptoms"].extend(matches)
-        
-        for pattern in drug_patterns:
-            matches = re.findall(pattern, query)
-            entities["drugs"].extend(matches)
-        
-        for pattern in exam_patterns:
-            matches = re.findall(pattern, query)
-            entities["examinations"].extend(matches)
+        for key, patterns in _ENTITY_PATTERNS.items():
+            for pattern in patterns:
+                entities[key].extend(pattern.findall(query))
         
         # 去重
         for key in entities:
