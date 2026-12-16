@@ -2,7 +2,9 @@
 from docx import Document
 from pathlib import Path
 from typing import List, Dict, Any
+import os
 import re
+import tempfile
 from app.utils.logger import app_logger
 from app.knowledge.rag.image_processor import ImageProcessor
 from app.knowledge.rag.pdf_parser import PDFParserFactory
@@ -284,6 +286,9 @@ class DocumentProcessor:
         """
         temp_file_path = None
         try:
+            # 局部导入避免与 services 层形成模块级循环依赖
+            from app.services.object_storage import object_storage_service
+
             # 1. 从对象存储下载文件到临时位置
             file_data = object_storage_service.download_document(object_key)
             
