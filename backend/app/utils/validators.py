@@ -61,28 +61,34 @@ def detect_high_risk_content(text: str) -> Dict[str, Any]:
     }
 
 
-# XSS防护模式
-_XSS_PATTERNS = [
-    (r'<script[^>]*>.*?</script>', '', re.IGNORECASE | re.DOTALL),
-    (r'javascript:', '', re.IGNORECASE),
-    (r'on\w+\s*=', '', re.IGNORECASE),
-    (r'<iframe[^>]*>.*?</iframe>', '', re.IGNORECASE | re.DOTALL),
-    (r'<object[^>]*>.*?</object>', '', re.IGNORECASE | re.DOTALL),
-    (r'<embed[^>]*>', '', re.IGNORECASE),
-    (r'data:text/html', '', re.IGNORECASE),
-    (r'vbscript:', '', re.IGNORECASE),
-    (r'<link[^>]*>', '', re.IGNORECASE),
-    (r'<meta[^>]*>', '', re.IGNORECASE),
+# XSS防护模式（模块加载时预编译，输入清理为每请求热路径）
+_XSS_COMPILED_PATTERNS = [
+    (re.compile(r'<script[^>]*>.*?</script>', re.IGNORECASE | re.DOTALL), ''),
+    (re.compile(r'javascript:', re.IGNORECASE), ''),
+    (re.compile(r'on\w+\s*=', re.IGNORECASE), ''),
+    (re.compile(r'<iframe[^>]*>.*?</iframe>', re.IGNORECASE | re.DOTALL), ''),
+    (re.compile(r'<object[^>]*>.*?</object>', re.IGNORECASE | re.DOTALL), ''),
+    (re.compile(r'<embed[^>]*>', re.IGNORECASE), ''),
+    (re.compile(r'data:text/html', re.IGNORECASE), ''),
+    (re.compile(r'vbscript:', re.IGNORECASE), ''),
+    (re.compile(r'<link[^>]*>', re.IGNORECASE), ''),
+    (re.compile(r'<meta[^>]*>', re.IGNORECASE), ''),
 ]
+
+# 输入校验与医疗专用格式正则（预编译）
+_VALID_CHARS_PATTERN = re.compile(r'[一-鿿a-zA-Z0-9]')
+_MRN_PATTERN = re.compile(r'^[A-Za-z0-9\-]+$')
+_PHONE_PATTERN = re.compile(r'^1[3-9]\d{9}$')
+_ID_CARD_PATTERN = re.compile(r'(\d{15})|(\d{17}[\dXx])')
 
 
 def sanitize_user_input(text: str, max_length: int = 5000) -> str:
     """清理用户输入（增强XSS防护）"""
     if not text:
         return ""
-    
-    for pattern, replacement, flags in _XSS_PATTERNS:
-        text = re.sub(pattern, replacement, text, flags=flags)
+
+    for pattern, replacement in _XSS_COMPILED_PATTERNS:
+        text = pattern.sub(replacement, text)
     
     # 限制长度
     if len(text) > max_length:
@@ -112,7 +118,7 @@ def validate_consultation_input(data: Dict[str, Any]) -> Tuple[bool, str]:
         return False, "消息内容太长，请控制在5000字符以内"
     
     # 检查是否全为特殊字符
-    if not re.search(r'[\u4e00-\u9fffa-zA-Z0-9]', message):
+    if not _VALID_CHARS_PATTERN.search(message):
         return False, "消息内容应包含有效的文字或数字"
     
     return True, ""
@@ -195,16 +201,15 @@ def validate_medical_record_number(mrn: str) -> bool:
     if not mrn:
         return False
     # 支持数字、字母、连字符
-    return bool(re.match(r'^[A-Za-z0-9\-]+$', mrn))
+    return bool(_MRN_PATTERN.match(mrn))
 
 
 def validate_phone_number(phone: str) -> Tuple[bool, str]:
     """验证手机号格式"""
     if not phone:
         return False, "手机号不能为空"
-    
-    pattern = r'^1[3-9]\d{9}$'
-    if re.match(pattern, phone):
+
+    if _PHONE_PATTERN.match(phone):
         return True, ""
     
     return False, "手机号格式不正确"
@@ -216,8 +221,7 @@ def validate_id_card(id_card: str) -> Tuple[bool, str]:
         return False, "身份证号不能为空"
     
     # 15位或18位
-    pattern = r'(\d{15})|(\d{17}[\dXx])'
-    if not re.match(pattern, id_card):
+    if not _ID_CARD_PATTERN.match(id_card):
         return False, "身份证号格式不正确"
     
     return True, ""
