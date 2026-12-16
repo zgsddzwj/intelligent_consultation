@@ -19,6 +19,13 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # ========== 密码安全 ==========
 
+# 密码强度检查正则（预编译）
+_UPPERCASE_PATTERN = re.compile(r'[A-Z]')
+_LOWERCASE_PATTERN = re.compile(r'[a-z]')
+_DIGIT_PATTERN = re.compile(r'\d')
+_SPECIAL_CHAR_PATTERN = re.compile(r'[!@#$%^&*(),.?":{}|<>_\-=+\[\]\\/]')
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
@@ -32,10 +39,10 @@ def check_password_strength(password: str) -> Tuple[bool, str, Dict[str, Any]]:
     max_score = 5
     checks = {
         "length": len(password) >= 8,
-        "uppercase": bool(re.search(r'[A-Z]', password)),
-        "lowercase": bool(re.search(r'[a-z]', password)),
-        "digit": bool(re.search(r'\d', password)),
-        "special": bool(re.search(r'[!@#$%^&*(),.?":{}|<>_\-=+\[\]\\/]', password))
+        "uppercase": bool(_UPPERCASE_PATTERN.search(password)),
+        "lowercase": bool(_LOWERCASE_PATTERN.search(password)),
+        "digit": bool(_DIGIT_PATTERN.search(password)),
+        "special": bool(_SPECIAL_CHAR_PATTERN.search(password))
     }
 
     score = sum(checks.values())
@@ -344,35 +351,45 @@ class DataEncryption:
 
 # ========== 输入净化 ==========
 
+# 危险子串（模块级常量，避免每次调用重建列表）
+_DANGEROUS_SUBSTRINGS = (
+    "<script", "</script>", "javascript:", "onerror=", "onload=",
+    "eval(", "expression(", "<iframe", "</iframe>", "<object",
+    "</object>", "<embed", "<link", "<meta", "vbscript:",
+    "data:text/html", "<base", "<form", "</form>",
+    "<input", "<textarea", "document.cookie", "window.location",
+    "<svg/onload", "<img/onerror", "<body/onload",
+)
+
+# 输入净化正则（预编译）
+_EVENT_ATTR_PATTERN = re.compile(r'\son\w+\s*=', re.IGNORECASE)
+_DANGEROUS_TAG_PATTERN = re.compile(
+    r'<(script|iframe|object|embed|form|input|textarea|link|meta|base)[^>]*>',
+    re.IGNORECASE
+)
+
+
 def sanitize_input(text: str, max_length: int = 10000) -> str:
     """净化用户输入（增强XSS防护）"""
     if not text:
         return text
-    
+
     # 长度限制
     text = text[:max_length]
-    
-    # 移除危险字符和模式（扩展版）
-    dangerous = [
-        "<script", "</script>", "javascript:", "onerror=", "onload=",
-        "eval(", "expression(", "<iframe", "</iframe>", "<object",
-        "</object>", "<embed", "<link", "<meta", "vbscript:",
-        "data:text/html", "<base", "<form", "</form>",
-        "<input", "<textarea", "document.cookie", "window.location",
-        "<svg/onload", "<img/onerror", "<body/onload",
-    ]
+
+    # 移除危险字符和模式（仅在实际发生替换时重建小写文本）
     text_lower = text.lower()
-    for pattern in dangerous:
-        if pattern.lower() in text_lower:
+    for pattern in _DANGEROUS_SUBSTRINGS:
+        if pattern in text_lower:
             text = text.replace(pattern, "")
             text_lower = text.lower()
-    
+
     # 移除 HTML 事件属性（on*=
-    text = re.sub(r'\son\w+\s*=', '', text, flags=re.IGNORECASE)
-    
+    text = _EVENT_ATTR_PATTERN.sub('', text)
+
     # 移除嵌套的 HTML 标签
-    text = re.sub(r'<(script|iframe|object|embed|form|input|textarea|link|meta|base)[^>]*>', '', text, flags=re.IGNORECASE)
-    
+    text = _DANGEROUS_TAG_PATTERN.sub('', text)
+
     return text.strip()
 
 
