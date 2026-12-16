@@ -217,8 +217,7 @@ class StructureAwareChunker:
         tables = structure.get("tables", [])
         images = structure.get("images", [])
         text_sections = structure.get("text_sections", [])
-        raw_text = structure.get("raw_text", "")
-        
+
         # 如果没有标题，使用简单分块
         if not headings:
             return self._simple_chunk_with_elements(text_sections, tables, images)
@@ -276,8 +275,7 @@ class StructureAwareChunker:
         for i, element in enumerate(all_elements):
             element_type = element["type"]
             element_data = element["data"]
-            element_position = element.get("position", 0)
-            
+
             if element_type == "heading":
                 level = element["level"]
                 heading_text = element_data["text"]

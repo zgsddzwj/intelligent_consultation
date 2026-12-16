@@ -171,7 +171,6 @@ class MultiRetrieval:
                 executor.submit(_do_kg): "kg",
             }
 
-            kg_results = []
             for future in as_completed(futures):
                 method = futures[future]
                 try:
@@ -185,7 +184,6 @@ class MultiRetrieval:
                             all_results.append(results)
                             all_weights.append(self.weights["bm25"])
                         elif method == "kg":
-                            kg_results = results
                             all_results.append(results)
                             all_weights.append(self.weights["kg"])
                 except Exception as e:

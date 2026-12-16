@@ -35,8 +35,7 @@ class CustomerServiceAgent(BaseAgent):
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
         """处理客服咨询"""
         start_time = time.time()
-        trace_id = input_data.get("trace_id")
-        
+
         try:
             question = input_data.get("question", "")
             context = input_data.get("context", {})

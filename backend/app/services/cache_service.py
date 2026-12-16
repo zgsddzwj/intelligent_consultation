@@ -229,7 +229,6 @@ class MultiLayerCacheService:
     def clear(self, namespace: Optional[str] = None) -> bool:
         """清空缓存"""
         if namespace:
-            pattern = self._make_key(namespace, "*")
             self.delete_pattern(namespace, "*")
         
         if self.enable_l1:

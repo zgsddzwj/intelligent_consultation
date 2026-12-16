@@ -272,7 +272,7 @@ class Neo4jClient:
         """增强健康检查"""
         try:
             start = time.time()
-            result = self.execute_query("RETURN 1 as health", use_cache=False)
+            self.execute_query("RETURN 1 as health", use_cache=False)
             latency = time.time() - start
             
             return {

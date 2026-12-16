@@ -303,7 +303,7 @@ def cache_result(ttl: Optional[int] = None, key_prefix: str = None,
                 rs = _get_redis()
                 rs.set_json(cache_key, result, ttl=cache_ttl)
                 cache_stats.record_write("l2")
-            except Exception as e:
+            except Exception:
                 cache_stats.record_error()
 
             lookup_time = time.time() - start_time

@@ -55,12 +55,6 @@ class ImageProcessor:
                     
                     for img_idx, img_info in enumerate(page_images):
                         try:
-                            # 获取图片对象
-                            img_obj = page.within_bbox(
-                                (img_info['x0'], img_info['top'], 
-                                 img_info['x1'], img_info['bottom'])
-                            )
-                            
                             # 转换为PIL Image
                             # 注意：pdfplumber的图片提取可能需要额外处理
                             # 这里简化处理，实际可能需要使用PyMuPDF等库

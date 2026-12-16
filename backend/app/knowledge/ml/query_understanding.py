@@ -120,8 +120,7 @@ class QueryUnderstanding:
         Returns:
             查询类型分析结果
         """
-        query_lower = query.lower()
-        
+
         # 问句类型
         question_types = {
             "what": "什么" in query or "哪些" in query,

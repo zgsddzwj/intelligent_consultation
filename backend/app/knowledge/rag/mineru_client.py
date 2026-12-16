@@ -259,7 +259,7 @@ class MinerUClient:
                 raise ValueError("未获取到任务ID")
             
             # 2. 轮询任务状态
-            status_result = await self.poll_task_status(task_id)
+            await self.poll_task_status(task_id)
             
             # 3. 下载结果
             zip_path = await self.download_output_files(task_id)

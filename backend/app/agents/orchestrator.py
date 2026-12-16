@@ -531,7 +531,6 @@ class AgentOrchestrator:
             trace_id = trace.id if trace and hasattr(trace, 'id') else None
 
         start_time = time.time()
-        success = True
 
         try:
             initial_state = {
@@ -564,7 +563,6 @@ class AgentOrchestrator:
             return copy.deepcopy(result)
 
         except Exception as e:
-            success = False
             execution_time = time.time() - start_time
             orchestrator_metrics.record_request("error", execution_time, success=False)
             track_consultation("unknown", "error", execution_time)

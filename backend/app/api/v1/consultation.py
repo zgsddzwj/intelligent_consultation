@@ -385,15 +385,6 @@ async def chat_stream(
             # === Thinking: 意图分类 ===
             yield f"data: {json.dumps({'type': 'thinking', 'content': '正在分析您的问题...'})}\n\n"
 
-            # 简单意图分类（规则，不调 LLM）
-            consultation_type = "general"
-            if any(kw in sanitized_message for kw in ["症状", "诊断", "可能", "疼", "痛", "发烧", "发热"]):
-                consultation_type = "diagnosis"
-            elif any(kw in sanitized_message for kw in ["用药", "药物", "药", "处方", "吃"]):
-                consultation_type = "drug"
-            elif any(kw in sanitized_message for kw in ["检查", "化验", "影像", "CT", "MRI"]):
-                consultation_type = "examination"
-
             # === Thinking: 知识检索 ===
             yield f"data: {json.dumps({'type': 'thinking', 'content': '正在检索医学知识库...'})}\n\n"
 
