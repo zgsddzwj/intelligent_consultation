@@ -72,9 +72,14 @@ class ContextCompressor:
             # 检查是否包含医疗关键词
             has_medical_keyword = any(keyword in sentence for keyword in self.medical_keywords)
             
-            # 检查是否与查询相关
-            query_keywords = set(query.lower().split())
-            sentence_keywords = set(sentence.lower().split())
+            # 检查是否与查询相关（中文优先使用 jieba 分词，避免空格 split 失效）
+            try:
+                import jieba
+                query_keywords = {w.strip().lower() for w in jieba.cut(query) if len(w.strip()) > 1}
+                sentence_keywords = {w.strip().lower() for w in jieba.cut(sentence) if len(w.strip()) > 1}
+            except ImportError:
+                query_keywords = set(query.lower().split())
+                sentence_keywords = set(sentence.lower().split())
             is_relevant = len(query_keywords & sentence_keywords) > 0
             
             if has_medical_keyword or is_relevant:
@@ -100,7 +105,7 @@ class ContextCompressor:
 当前问题：{query}
 
 对话上下文：
-{context[:3000]}  # 限制长度
+{context[:3000]}
 
 要求：
 1. 保留与当前问题相关的信息

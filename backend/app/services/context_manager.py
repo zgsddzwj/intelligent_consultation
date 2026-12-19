@@ -333,16 +333,18 @@ class ContextManagerV2:
             
             scored_messages.append((score, msg))
         
-        # 按分数排序，保留高相关度的消息
-        scored_messages.sort(key=lambda x: x[0], reverse=True)
-        
-        # 保留top_k条，但保持时间顺序
-        top_k = limit * 2
-        selected = [msg for _, msg in scored_messages[:top_k]]
-        
-        # 按原始顺序排序
-        selected.sort(key=lambda m: messages.index(m) if m in messages else 0)
-        
+        # 按分数排序，保留高相关度的消息（附带原始索引避免 O(n²) 的 list.index 与重复消息错序）
+        indexed_scored = [
+            (score, idx, msg)
+            for idx, (score, msg) in enumerate(scored_messages)
+        ]
+        # Note: scored_messages preserves original order if appended in loop
+        indexed_scored.sort(key=lambda x: x[0], reverse=True)
+        top_k = max(1, limit)
+        selected_pairs = indexed_scored[:top_k]
+        selected_pairs.sort(key=lambda x: x[1])
+        selected = [msg for _, _, msg in selected_pairs]
+
         return selected
     
     def _get_intent_aware_summary(self, messages: List[Dict], 
@@ -617,25 +619,33 @@ class ContextManagerV2:
         
         return result
     
+    _TIKTOKEN_ENCODING = None
+    _TIKTOKEN_UNAVAILABLE = False
+
     def _estimate_tokens(self, text: str) -> int:
-        """估算token数量"""
-        try:
-            import tiktoken
-            encoding = tiktoken.get_encoding("cl100k_base")
-            return len(encoding.encode(text))
-        except ImportError:
-            ascii_chars = 0
-            other_chars = 0
-            for char in text:
-                if ord(char) < 128:
-                    ascii_chars += 1
-                else:
-                    other_chars += 1
-            
-            ascii_tokens = math.ceil(ascii_chars / 4.0)
-            other_tokens = math.ceil(other_chars / 1.5)
-            
-            return ascii_tokens + other_tokens
+        """估算token数量（缓存 tiktoken encoding 实例，避免每次重复加载）"""
+        if not self._TIKTOKEN_UNAVAILABLE:
+            if self._TIKTOKEN_ENCODING is None:
+                try:
+                    import tiktoken
+                    type(self)._TIKTOKEN_ENCODING = tiktoken.get_encoding("cl100k_base")
+                except ImportError:
+                    type(self)._TIKTOKEN_UNAVAILABLE = True
+            if self._TIKTOKEN_ENCODING is not None:
+                return len(self._TIKTOKEN_ENCODING.encode(text))
+
+        ascii_chars = 0
+        other_chars = 0
+        for char in text:
+            if ord(char) < 128:
+                ascii_chars += 1
+            else:
+                other_chars += 1
+
+        ascii_tokens = math.ceil(ascii_chars / 4.0)
+        other_tokens = math.ceil(other_chars / 1.5)
+
+        return ascii_tokens + other_tokens
     
     def detect_topic_switch(self, session_id: str, new_query: str) -> bool:
         """检测话题是否发生转移"""

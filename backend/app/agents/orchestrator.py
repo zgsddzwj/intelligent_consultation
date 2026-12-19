@@ -131,31 +131,22 @@ class AgentOrchestrator:
 
         self.workflow = self._build_workflow()
 
-        self._state_cache = {}
-        self._cache_lock = threading.Lock()
+        from app.infrastructure.ttl_lru import TTLLRUCache
+        self._state_cache = TTLLRUCache(max_size=500, default_ttl=30)
         self._cache_ttl = 30
 
     def _get_cached_state(self, user_input: str, context_hash: str) -> Optional[AgentState]:
         cache_key = f"{user_input}:{context_hash}"
-        with self._cache_lock:
-            cached = self._state_cache.get(cache_key)
-            if cached and (time.time() - cached["timestamp"] < self._cache_ttl):
-                orchestrator_metrics.record_cache(True)
-                return cached["state"]
-            self._state_cache = {
-                k: v for k, v in self._state_cache.items()
-                if time.time() - v["timestamp"] < self._cache_ttl
-            }
+        cached = self._state_cache.get(cache_key)
+        if cached is not None:
+            orchestrator_metrics.record_cache(True)
+            return cached
         orchestrator_metrics.record_cache(False)
         return None
 
     def _set_cached_state(self, user_input: str, context_hash: str, state: AgentState):
         cache_key = f"{user_input}:{context_hash}"
-        with self._cache_lock:
-            self._state_cache[cache_key] = {
-                "state": state,
-                "timestamp": time.time()
-            }
+        self._state_cache.set(cache_key, state, ttl=self._cache_ttl)
 
     def _build_workflow(self) -> StateGraph:
         workflow = StateGraph(AgentState)
@@ -353,7 +344,8 @@ class AgentOrchestrator:
             "question": user_input,
             "context": context,
             "type": request_type,
-            "user_profile": context.get("user_profile", {})
+            "user_profile": context.get("user_profile", {}),
+            "trace_id": state.get("trace_id"),
         }
 
         result = self.health_manager_agent.process(input_data)
@@ -366,6 +358,7 @@ class AgentOrchestrator:
 
     def _route_to_customer_service(self, state: AgentState) -> AgentState:
         user_input = state.get("user_input", "")
+        context = state.get("context", {})
 
         start_time = time.time()
 
@@ -379,7 +372,10 @@ class AgentOrchestrator:
 
         input_data = {
             "question": user_input,
-            "type": request_type
+            "context": context,
+            "type": request_type,
+            "feedback_data": context.get("feedback_data", {}),
+            "trace_id": state.get("trace_id"),
         }
 
         result = self.customer_service_agent.process(input_data)
@@ -398,10 +394,13 @@ class AgentOrchestrator:
         request_type = context.get("request_type", "analysis")
 
         input_data = {
+            "question": state.get("user_input", ""),
+            "context": context,
             "type": request_type,
             "data": context.get("data", {}),
             "metrics": context.get("metrics", {}),
-            "time_range": context.get("time_range", "7d")
+            "time_range": context.get("time_range", "7d"),
+            "trace_id": state.get("trace_id"),
         }
 
         result = self.operations_agent.process(input_data)

@@ -166,7 +166,9 @@ class Neo4jClient:
             return data
             
         except Exception as e:
-            self._connected = False
+            # 仅在连接/不可用类错误时标记断连，避免语法或约束错误触发无意义重连
+            if type(e).__name__ in ("ServiceUnavailable", "SessionExpired", "ConnectionError", "OSError"):
+                self._connected = False
             with self._stats_lock:
                 self._query_stats["failed_queries"] += 1
             app_logger.warning(f"Neo4j查询失败: {e}")
@@ -190,7 +192,8 @@ class Neo4jClient:
             return data
             
         except Exception as e:
-            self._connected = False
+            if type(e).__name__ in ("ServiceUnavailable", "SessionExpired", "ConnectionError", "OSError"):
+                self._connected = False
             app_logger.warning(f"Neo4j写操作失败: {e}")
             raise
     

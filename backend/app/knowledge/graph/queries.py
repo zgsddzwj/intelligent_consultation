@@ -1,5 +1,15 @@
 """Cypher查询模板"""
+import re
 from typing import Dict, List, Optional
+
+_CYPHER_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def validate_cypher_identifier(identifier: str, kind: str = "identifier") -> str:
+    """校验 Cypher 标签/关系类型/属性名，防止标识符注入。"""
+    if not identifier or not _CYPHER_IDENT_RE.match(identifier):
+        raise ValueError(f"非法的 Cypher {kind}: {identifier!r}")
+    return identifier
 
 
 class CypherQueries:
@@ -12,6 +22,8 @@ class CypherQueries:
         if icd10:
             props["icd10"] = icd10
         props.update(properties)
+        for key in props.keys():
+            validate_cypher_identifier(key, "property")
         props_str = ", ".join([f"{k}: ${k}" for k in props.keys()])
         return f"CREATE (d:Disease {{{props_str}}}) RETURN d"
     
@@ -87,12 +99,12 @@ class CypherQueries:
     
     @staticmethod
     def find_diseases_by_symptoms(symptom_names: List[str]) -> str:
-        """根据症状查找可能的疾病"""
-        return f"""
+        """根据症状查找可能的疾病（参数化查询，调用方传参 symptom_names 与 min_matches）"""
+        return """
         MATCH (d:Disease)-[:HAS_SYMPTOM]->(s:Symptom)
-        WHERE s.name IN {symptom_names}
+        WHERE s.name IN $symptom_names
         WITH d, count(s) as symptom_count
-        WHERE symptom_count >= {len(symptom_names) // 2 + 1}
+        WHERE symptom_count >= $min_matches
         RETURN d.name as disease, d.icd10 as icd10, symptom_count
         ORDER BY symptom_count DESC
         LIMIT 10
@@ -100,12 +112,13 @@ class CypherQueries:
     
     @staticmethod
     def get_department_graph(dept_name: str, depth: int = 2) -> str:
-        """获取科室知识图谱"""
+        """获取科室知识图谱（depth 限制在 0..5）"""
+        safe_depth = max(0, min(int(depth), 5))
         return f"""
         MATCH path = (dept:Department {{name: $dept_name}})
         <-[:BELONGS_TO]-(s:Symptom)
-        -[:HAS_SYMPTOM*0..{depth}]-(d:Disease)
-        -[r*0..{depth}]-(related)
+        -[:HAS_SYMPTOM*0..{safe_depth}]-(d:Disease)
+        -[r*0..{safe_depth}]-(related)
         WHERE related:Drug OR related:Examination OR related:Symptom OR related:Department
         WITH dept, s, d, related, r, path
         LIMIT 200
@@ -114,14 +127,15 @@ class CypherQueries:
     
     @staticmethod
     def get_all_graph_data(limit: int = 200) -> str:
-        """获取所有图谱数据"""
+        """获取所有图谱数据（limit 限制在 1..1000）"""
+        safe_limit = max(1, min(int(limit), 1000))
         return f"""
         MATCH (dept:Department)<-[:BELONGS_TO]-(s:Symptom)
         -[:HAS_SYMPTOM]-(d:Disease)
         -[:TREATED_BY]->(drug:Drug)
         OPTIONAL MATCH (d)-[:REQUIRES_EXAM]->(exam:Examination)
         WITH dept, s, d, drug, exam
-        LIMIT {limit}
+        LIMIT {safe_limit}
         RETURN dept, s, d, drug, exam
         """
     
@@ -129,9 +143,14 @@ class CypherQueries:
     def create_relationship(from_type: str, from_name: str, 
                            rel_type: str, to_type: str, to_name: str,
                            properties: Optional[Dict] = None, merge: bool = True) -> str:
-        """创建关系（默认使用MERGE避免重复）"""
+        """创建关系（校验标签/关系类型/属性名防止 Cypher 注入）"""
+        validate_cypher_identifier(from_type, "label")
+        validate_cypher_identifier(to_type, "label")
+        validate_cypher_identifier(rel_type, "relationship type")
         rel_props = ""
         if properties:
+            for k in properties.keys():
+                validate_cypher_identifier(k, "property")
             props_str = ", ".join([f"{k}: ${k}" for k in properties.keys()])
             rel_props = f" {{{props_str}}}"
         

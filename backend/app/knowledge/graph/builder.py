@@ -1,7 +1,7 @@
 """知识图谱构建器"""
 from typing import Dict, Any
 from app.knowledge.graph.neo4j_client import get_neo4j_client
-from app.knowledge.graph.queries import CypherQueries
+from app.knowledge.graph.queries import CypherQueries, validate_cypher_identifier
 from app.utils.logger import app_logger
 
 
@@ -20,28 +20,26 @@ class KnowledgeGraphBuilder:
         return self._client
     
     def create_entity(self, entity_type: str, name: str, properties: Dict[str, Any] = None, merge: bool = False):
-        """创建实体节点"""
-        properties = properties or {}
-        properties["name"] = name
-        
-        props_str = ", ".join([f"{k}: ${k}" for k in properties.keys()])
-        set_str = ", ".join([f"e.{k} = ${k}" for k in properties.keys() if k != "name"])
-        
+        """创建实体节点（校验标签/属性名且不修改调用方字典）"""
+        validate_cypher_identifier(entity_type, "label")
+        props = dict(properties) if properties else {}
+        props["name"] = name
+        for k in props.keys():
+            validate_cypher_identifier(k, "property")
+
+        props_str = ", ".join([f"{k}: ${k}" for k in props.keys()])
+        set_str = ", ".join([f"e.{k} = ${k}" for k in props.keys() if k != "name"])
+
         if merge:
-            # 使用MERGE避免重复创建
             if set_str:
                 query = f"MERGE (e:{entity_type} {{name: $name}}) SET {set_str} RETURN e"
             else:
                 query = f"MERGE (e:{entity_type} {{name: $name}}) RETURN e"
         else:
             query = f"CREATE (e:{entity_type} {{{props_str}}}) RETURN e"
-        
+
         try:
-            result = self.client.execute_write(query, properties)
-            # 减少日志输出，只在debug模式下记录
-            # if not merge:
-            #     app_logger.debug(f"创建实体: {entity_type} - {name}")
-            return result
+            return self.client.execute_write(query, props)
         except Exception as e:
             app_logger.warning(f"创建实体失败 {entity_type}:{name}: {str(e)[:100]}")
             raise

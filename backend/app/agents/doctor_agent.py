@@ -77,23 +77,6 @@ class DoctorAgent(BaseAgent):
                 "tools_used": []
             }
     
-    def _format_history(self, context: Dict) -> str:
-        """格式化历史记录"""
-        history = context.get("history", [])
-        if not history:
-            return ""
-        
-        history_text = "\n【对话历史】\n"
-        for msg in history:
-            role = "用户" if msg.get("role") == "user" else "AI助手"
-            content = msg.get("content", "")
-            # 简单的截断，防止历史记录过长
-            if len(content) > self._HISTORY_TRUNCATE_LENGTH:
-                content = content[:self._HISTORY_TRUNCATE_LENGTH] + "..."
-            history_text += f"{role}: {content}\n"
-        
-        return history_text + "\n"
-
     def _build_full_context(self, context: Dict, rag_context: str, kg_context: str = "") -> str:
         """整合历史记录、RAG上下文和知识图谱上下文为完整上下文
         
@@ -188,8 +171,11 @@ class DoctorAgent(BaseAgent):
         # 3. RAG检索相关诊断信息
         try:
             rag_result = self.rag_tool.execute(question, top_k=3)
-            tools_used.append("rag_search")
-            rag_context = self.rag_tool.format_context(rag_result) if rag_result.get("results") else ""
+            if rag_result.get("results"):
+                tools_used.append("rag_search")
+                rag_context = self.rag_tool.format_context(rag_result)
+            else:
+                rag_context = ""
         except Exception as e:
             app_logger.warning(f"RAG检索失败: {e}")
             rag_result = {"results": []}
@@ -263,8 +249,11 @@ class DoctorAgent(BaseAgent):
         # 3. RAG检索用药指南
         try:
             rag_result = self.rag_tool.execute(question, top_k=3)
-            tools_used.append("rag_search")
-            rag_context = self.rag_tool.format_context(rag_result) if rag_result.get("results") else ""
+            if rag_result.get("results"):
+                tools_used.append("rag_search")
+                rag_context = self.rag_tool.format_context(rag_result)
+            else:
+                rag_context = ""
         except Exception as e:
             app_logger.warning(f"RAG检索失败: {e}")
             rag_result = {"results": []}

@@ -91,3 +91,28 @@ def test_execute_tool_retries_on_timeout():
     result = agent.execute_tool("flaky_tool", max_retries=1, timeout=1)
     assert result == {"done": True}
     assert tool.calls == 2
+
+
+def test_format_history_shared_on_base_agent():
+    """BaseAgent._format_history 应供各子类统一复用并截断过长内容"""
+    agent = _DummyAgent(name="test_history", description="test")
+    history = [{"role": "user", "content": "a" * 250}, {"role": "assistant", "content": "好的"}]
+    formatted = agent._format_history({"history": history})
+    assert "用户:" in formatted
+    assert "AI助手: 好的" in formatted
+    assert "..." in formatted
+
+
+def test_cypher_queries_parameterized_and_validated():
+    """CypherQueries 应对症状列表参数化，并对非法标签/关系/属性名抛错"""
+    from app.knowledge.graph.queries import CypherQueries, validate_cypher_identifier
+
+    q = CypherQueries.find_diseases_by_symptoms(["发热", "'] RETURN 1 //"])
+    assert "$symptom_names" in q
+    assert "$min_matches" in q
+    assert "RETURN 1" not in q
+
+    with pytest.raises(ValueError):
+        validate_cypher_identifier("Disease {bad}", "label")
+    with pytest.raises(ValueError):
+        CypherQueries.create_relationship("Disease", "a", "BAD-REL", "Symptom", "b")

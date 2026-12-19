@@ -66,22 +66,6 @@ class CustomerServiceAgent(BaseAgent):
                 "tools_used": []
             }
             
-    def _format_history(self, context: Dict) -> str:
-        """格式化历史记录"""
-        history = context.get("history", [])
-        if not history:
-            return ""
-        
-        history_text = "\n【对话历史】\n"
-        for msg in history:
-            role = "用户" if msg.get("role") == "user" else "AI助手"
-            content = msg.get("content", "")
-            if len(content) > 200:
-                content = content[:200] + "..."
-            history_text += f"{role}: {content}\n"
-        
-        return history_text + "\n"
-    
     def _handle_inquiry(self, question: str, context: Dict, request_type: str = "faq") -> Dict[str, Any]:
         """处理咨询（FAQ或指导）"""
         tools_used = []

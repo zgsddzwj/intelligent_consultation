@@ -152,6 +152,25 @@ class BaseAgent(ABC):
         
         app_logger.info(f"Agent初始化: {name} v{version} - {description}")
     
+    _HISTORY_TRUNCATE_LENGTH = 200
+
+    def _format_history(self, context: Dict, max_len: Optional[int] = None) -> str:
+        """格式化对话历史记录（供各 Agent 子类统一复用）"""
+        history = (context or {}).get("history", [])
+        if not history:
+            return ""
+
+        limit = max_len or self._HISTORY_TRUNCATE_LENGTH
+        history_text = "\n【对话历史】\n"
+        for msg in history:
+            role = "用户" if msg.get("role") == "user" else "AI助手"
+            content = msg.get("content", "")
+            if len(content) > limit:
+                content = content[:limit] + "..."
+            history_text += f"{role}: {content}\n"
+
+        return history_text + "\n"
+
     @abstractmethod
     def get_system_prompt(self) -> str:
         """获取Agent的系统Prompt"""

@@ -147,7 +147,7 @@ class KnowledgeGraphTool:
         
         result = self.client.execute_query(
             self.queries.find_diseases_by_symptoms(symptoms),
-            {}
+            {"symptom_names": symptoms, "min_matches": max(1, len(symptoms) // 2 + 1)}
         )
         return {
             "symptoms": symptoms,
