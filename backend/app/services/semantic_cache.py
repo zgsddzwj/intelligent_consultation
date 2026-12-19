@@ -1,5 +1,6 @@
 """语义缓存系统 - 基于embedding相似度缓存LLM响应"""
 from typing import Dict, List, Any, Optional
+import threading
 import time
 import numpy as np
 import json
@@ -16,8 +17,11 @@ class SemanticCache:
     """语义缓存 - 基于embedding相似度"""
     
     def __init__(self):
-        # 节流flush时间戳
+        # 节流flush时间戳与锁
         self._last_flush_at = 0.0
+        self._flush_lock = threading.Lock()
+        self.use_milvus = False
+        self.collection = None
         self.embedder = Embedder()
         self.similarity_threshold = settings.LLM_SEMANTIC_CACHE_THRESHOLD
         self.cache_collection_name = "llm_semantic_cache"
@@ -27,8 +31,9 @@ class SemanticCache:
         """初始化缓存集合"""
         try:
             milvus_service = get_milvus_service()
-            if not milvus_service:
+            if not milvus_service or not milvus_service._ensure_connection():
                 app_logger.warning("Milvus服务不可用，语义缓存将使用Redis降级")
+                self.use_milvus = False
                 return
             
             # 检查集合是否存在
@@ -241,7 +246,7 @@ class SemanticCache:
                 "query_embedding": query_embedding,
                 "query_text": query[:1000],  # 限制长度
                 "response": response[:10000],  # 限制长度
-                "metadata": json.dumps(metadata or {}),
+                "metadata": metadata or {},
                 "timestamp": timestamp
             }]
             
@@ -255,15 +260,16 @@ class SemanticCache:
             app_logger.warning(f"Milvus语义缓存存储失败: {e}")
     
     def _flush_throttled(self, interval_seconds: float = 60.0):
-        """按时间间隔节流执行 collection.flush()"""
-        now = time.time()
-        if now - self._last_flush_at < interval_seconds:
-            return
-        try:
-            self.collection.flush()
-            self._last_flush_at = now
-        except Exception as e:
-            app_logger.debug(f"语义缓存flush失败（不影响写入）: {e}")
+        """按时间间隔节流执行 collection.flush()（线程安全）"""
+        with self._flush_lock:
+            now = time.time()
+            if now - self._last_flush_at < interval_seconds:
+                return
+            try:
+                self.collection.flush()
+                self._last_flush_at = now
+            except Exception as e:
+                app_logger.debug(f"语义缓存flush失败（不影响写入）: {e}")
 
     def _set_to_redis(self, query: str, query_embedding: List[float],
                       response: str, metadata: Dict[str, Any], timestamp: int):

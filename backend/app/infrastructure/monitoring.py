@@ -281,12 +281,21 @@ class PerformanceMonitor:
                     f"指标告警: {name} = {value:.2f} (阈值: {threshold})"
                 )
 
-            # 检查规则告警
-            self._evaluate_alert_rules(name, value)
+            # 检查规则告警（锁内只收集待触发回调，锁外执行避免死锁）
+            callbacks_to_fire = self._evaluate_alert_rules(name, value)
+            alert_callbacks = list(self._alert_callbacks)
+
+        for rule_name, rule_snapshot, metric_val in callbacks_to_fire:
+            for callback in alert_callbacks:
+                try:
+                    callback(rule_name, rule_snapshot, metric_val)
+                except Exception as e:
+                    app_logger.warning(f"告警回调执行失败 ({rule_name}): {e}")
 
     def _evaluate_alert_rules(self, metric_name: str, value: float):
-        """评估告警规则"""
+        """评估告警规则（需在持有 self._lock 时调用，返回待触发回调列表）"""
         now = time.time()
+        callbacks_to_fire = []
         for rule_name, rule in self.alert_rules.items():
             if rule["metric"] != metric_name:
                 continue
@@ -305,17 +314,13 @@ class PerformanceMonitor:
                         app_logger.error(
                             f"告警触发: {rule_name} | {metric_name}={value:.2f} > {rule['threshold']}"
                         )
-                        # 触发回调
-                        for callback in self._alert_callbacks:
-                            try:
-                                callback(rule_name, rule, value)
-                            except Exception:
-                                pass
+                        callbacks_to_fire.append((rule_name, dict(rule), value))
             else:
                 if rule["state"] in ["pending", "firing"]:
                     app_logger.info(f"告警恢复: {rule_name}")
                 rule["state"] = "normal"
                 rule["firing_since"] = None
+        return callbacks_to_fire
 
     def get_metrics_summary(self) -> Dict[str, Any]:
         with self._lock:

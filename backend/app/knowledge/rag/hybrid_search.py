@@ -11,57 +11,30 @@ from app.utils.logger import app_logger
 import re
 
 
+from app.infrastructure.ttl_lru import TTLLRUCache
+
+
 class RetrievalCache:
-    """检索结果缓存（线程安全LRU）"""
-    
+    """检索结果缓存（基于统一 TTLLRUCache）"""
+
     def __init__(self, max_size: int = 200, ttl: int = 180):
-        self._cache: OrderedDict[str, Any] = OrderedDict()
-        self._timestamps: Dict[str, float] = {}
-        self._max_size = max_size
-        self._ttl = ttl
-        self._lock = threading.Lock()
-        self._stats = {"hits": 0, "misses": 0}
-    
+        self._store = TTLLRUCache(max_size=max_size, default_ttl=ttl)
+
     def _make_key(self, query: str, top_k: int, method: str) -> str:
         key_data = f"{query}:{top_k}:{method}"
         return hashlib.sha256(key_data.encode()).hexdigest()[:16]
-    
+
     def get(self, query: str, top_k: int, method: str = "hybrid") -> Optional[List[Dict]]:
-        key = self._make_key(query, top_k, method)
-        with self._lock:
-            if key in self._cache:
-                if time.time() - self._timestamps.get(key, 0) > self._ttl:
-                    del self._cache[key]
-                    del self._timestamps[key]
-                    self._stats["misses"] += 1
-                    return None
-                self._cache.move_to_end(key)
-                self._stats["hits"] += 1
-                return self._cache[key]
-            self._stats["misses"] += 1
-            return None
-    
+        return self._store.get(self._make_key(query, top_k, method))
+
     def set(self, query: str, top_k: int, results: List[Dict], method: str = "hybrid"):
-        key = self._make_key(query, top_k, method)
-        with self._lock:
-            if key in self._cache:
-                self._cache.move_to_end(key)
-            self._cache[key] = results
-            self._timestamps[key] = time.time()
-            while len(self._cache) > self._max_size:
-                old_key, _ = self._cache.popitem(last=False)
-                self._timestamps.pop(old_key, None)
-    
-    def get_stats(self) -> Dict[str, int]:
-        with self._lock:
-            total = self._stats["hits"] + self._stats["misses"]
-            return {
-                "size": len(self._cache),
-                "max_size": self._max_size,
-                "hits": self._stats["hits"],
-                "misses": self._stats["misses"],
-                "hit_rate": round(self._stats["hits"] / max(total, 1) * 100, 2)
-            }
+        self._store.set(self._make_key(query, top_k, method), results, tag=f"{method}:{query}")
+
+    def clear(self) -> None:
+        self._store.clear()
+
+    def get_stats(self) -> Dict[str, Any]:
+        return self._store.get_stats()
 
 
 class HybridSearch:
@@ -254,6 +227,6 @@ class HybridSearch:
         }
     
     def clear_cache(self):
-        """清空检索缓存"""
-        self._cache = RetrievalCache()
+        """清空检索缓存（保留原 max_size / ttl 配置）"""
+        self._cache.clear()
         app_logger.info("检索缓存已清空")

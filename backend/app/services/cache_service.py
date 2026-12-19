@@ -18,8 +18,10 @@ from app.utils.logger import app_logger
 # 哨兵对象：区分「缓存未命中」和「值为None」
 _MISS = object()
 
-# 哨兵对象：用于在缓存中存储 None 值（CacheDecorator 专用）
-_CACHED_NONE_SENTINEL = object()
+# JSON 可序列化的 None 哨兵标记（兼容 Redis L2 持久化）
+_CACHED_NONE_MARKER = "__mlc_cached_none__"
+_SCALAR_WRAP_KEY = "__mlc_value__"
+_CACHED_NONE_SENTINEL = {_CACHED_NONE_MARKER: True}
 
 
 class LocalCache:
@@ -155,8 +157,13 @@ class MultiLayerCacheService:
         # L2查询
         if self.enable_l2:
             try:
-                value = redis_service.get_json(full_key)
-                if value is not None:
+                raw_value = redis_service.get_json(full_key)
+                if raw_value is not None:
+                    value = (
+                        raw_value[_SCALAR_WRAP_KEY]
+                        if isinstance(raw_value, dict) and set(raw_value.keys()) == {_SCALAR_WRAP_KEY}
+                        else raw_value
+                    )
                     with self._stats_lock:
                         self.stats["l2_hits"] += 1
                     # 回源到L1
@@ -177,10 +184,11 @@ class MultiLayerCacheService:
         """设置多层缓存"""
         full_key = self._make_key(namespace, key)
         
-        # 写入L2（Redis）
+        # 写入L2（Redis）：非 dict 值统一用专用键包装并在读取时还原
         if self.enable_l2:
             try:
-                redis_service.set_json(full_key, value if isinstance(value, dict) else {"value": value}, ttl=l2_ttl)
+                payload = value if isinstance(value, dict) else {_SCALAR_WRAP_KEY: value}
+                redis_service.set_json(full_key, payload, ttl=l2_ttl)
                 app_logger.debug(f"✓ L2缓存写入: {full_key} (TTL={l2_ttl}s)")
             except Exception as e:
                 app_logger.warning(f"L2缓存写入失败: {e}")
@@ -212,9 +220,18 @@ class MultiLayerCacheService:
         return l1_result and l2_result
     
     def delete_pattern(self, namespace: str, pattern: str) -> int:
-        """删除匹配模式的缓存"""
+        """删除匹配模式的缓存（同步失效 L1 与 L2）"""
+        import fnmatch
         full_pattern = self._make_key(namespace, pattern)
-        
+
+        # 同步删除 L1 匹配键
+        if self.enable_l1:
+            with self.l1_cache._lock:
+                l1_keys = [k for k in self.l1_cache._cache if fnmatch.fnmatch(k, full_pattern)]
+                for k in l1_keys:
+                    self.l1_cache._cache.pop(k, None)
+                    self.l1_cache._access_count.pop(k, None)
+
         # 删除L2中的模式匹配键
         count = 0
         if self.enable_l2:
@@ -222,18 +239,17 @@ class MultiLayerCacheService:
                 count = redis_service.delete_pattern(full_pattern)
             except Exception as e:
                 app_logger.warning(f"L2模式删除失败: {e}")
-        
+
         app_logger.info(f"✓ 已删除 {count} 个匹配的缓存键: {full_pattern}")
         return count
-    
+
     def clear(self, namespace: Optional[str] = None) -> bool:
-        """清空缓存"""
+        """清空缓存（指定 namespace 时仅清理该命名空间）"""
         if namespace:
             self.delete_pattern(namespace, "*")
-        
-        if self.enable_l1:
+        elif self.enable_l1:
             self.l1_cache.clear()
-        
+
         app_logger.info(f"✓ 缓存已清空: {namespace or '全部'}")
         return True
     
@@ -271,7 +287,7 @@ class MultiLayerCacheService:
     def health_check(self) -> Dict[str, Any]:
         """缓存服务健康检查"""
         try:
-            probe_key = f"{self.prefix}__health_probe__"
+            probe_key = "__health_probe__"
             self.set("__system__", probe_key, "ok", l1_ttl=10, l2_ttl=10)
             value = self.get("__system__", probe_key)
             self.delete("__system__", probe_key)
@@ -316,8 +332,10 @@ class CacheDecorator:
             cached_value = self.cache_service.get(self.namespace, cache_key)
             if cached_value is not None:
                 app_logger.debug(f"✓ 函数缓存命中: {func.__name__}")
-                # 还原哨兵包装的 None 值
-                return None if cached_value is _CACHED_NONE_SENTINEL else cached_value
+                # 还原哨兵包装的 None 值（兼容 L2 JSON 反序列化后的字典）
+                if isinstance(cached_value, dict) and cached_value.get(_CACHED_NONE_MARKER) is True:
+                    return None
+                return cached_value
             
             # 执行函数
             result = func(*args, **kwargs)

@@ -172,15 +172,17 @@ class MinIOStorage(ObjectStorageBase):
     
     def download_file(self, object_key: str) -> bytes:
         """从MinIO下载文件"""
+        response = None
         try:
             response = self.client.get_object(self.bucket, object_key)
-            data = response.read()
-            response.close()
-            response.release_conn()
-            return data
+            return response.read()
         except self.S3Error as e:
             app_logger.error(f"MinIO下载失败: {e}")
             raise
+        finally:
+            if response is not None:
+                response.close()
+                response.release_conn()
     
     def delete_file(self, object_key: str) -> bool:
         """从MinIO删除文件"""
@@ -519,10 +521,12 @@ class LocalStorage(ObjectStorageBase):
         return f"/files/{object_key}"
     
     def list_files(self, prefix: str = "") -> List[Dict[str, Any]]:
-        """列出文件"""
+        """列出文件（经 _resolve_key 校验防路径遍历）"""
         try:
             files = []
-            search_path = self.base_path / prefix if prefix else self.base_path
+            search_path = self._resolve_key(prefix) if prefix else self.base_path
+            if not search_path.exists():
+                return []
             for file_path in search_path.rglob("*"):
                 if file_path.is_file():
                     rel_path = file_path.relative_to(self.base_path)
@@ -537,9 +541,9 @@ class LocalStorage(ObjectStorageBase):
             return []
     
     def get_file_size(self, object_key: str) -> int:
-        """获取文件大小"""
+        """获取文件大小（经 _resolve_key 校验防路径遍历）"""
         try:
-            file_path = self.base_path / object_key
+            file_path = self._resolve_key(object_key)
             if file_path.exists():
                 return file_path.stat().st_size
             return 0

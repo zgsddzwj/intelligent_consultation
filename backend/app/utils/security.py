@@ -219,11 +219,7 @@ def verify_request_signature(
         if abs(time.time() - ts) > 300:
             return False
 
-        # nonce检查
-        if not replay_protection.is_valid(nonce, ts):
-            return False
-
-        # 签名验证
+        # 先验证签名，再记录 nonce（防止未认证请求污染防重放存储）
         message = f"{method}:{path}:{body}:{timestamp}:{nonce}"
         expected = hmac.new(
             secret.encode(),
@@ -231,7 +227,10 @@ def verify_request_signature(
             hashlib.sha256
         ).hexdigest()
 
-        return hmac.compare_digest(expected, signature)
+        if not hmac.compare_digest(expected, signature):
+            return False
+
+        return replay_protection.is_valid(nonce, ts)
     except Exception as e:
         app_logger.warning(f"签名验证失败: {e}")
         return False
@@ -361,7 +360,11 @@ _DANGEROUS_SUBSTRINGS = (
     "<svg/onload", "<img/onerror", "<body/onload",
 )
 
-# 输入净化正则（预编译）
+# 输入净化正则（预编译，大小写不敏感，防止 <SCRIPT> 等大写绕过）
+_DANGEROUS_SUBSTRING_PATTERN = re.compile(
+    "|".join(re.escape(p) for p in _DANGEROUS_SUBSTRINGS),
+    re.IGNORECASE,
+)
 _EVENT_ATTR_PATTERN = re.compile(r'\son\w+\s*=', re.IGNORECASE)
 _DANGEROUS_TAG_PATTERN = re.compile(
     r'<(script|iframe|object|embed|form|input|textarea|link|meta|base)[^>]*>',
@@ -370,21 +373,17 @@ _DANGEROUS_TAG_PATTERN = re.compile(
 
 
 def sanitize_input(text: str, max_length: int = 10000) -> str:
-    """净化用户输入（增强XSS防护）"""
+    """净化用户输入（增强XSS防护，大小写不敏感）"""
     if not text:
         return text
 
     # 长度限制
     text = text[:max_length]
 
-    # 移除危险字符和模式（仅在实际发生替换时重建小写文本）
-    text_lower = text.lower()
-    for pattern in _DANGEROUS_SUBSTRINGS:
-        if pattern in text_lower:
-            text = text.replace(pattern, "")
-            text_lower = text.lower()
+    # 大小写不敏感移除危险子串
+    text = _DANGEROUS_SUBSTRING_PATTERN.sub("", text)
 
-    # 移除 HTML 事件属性（on*=
+    # 移除 HTML 事件属性（on*=）
     text = _EVENT_ATTR_PATTERN.sub('', text)
 
     # 移除嵌套的 HTML 标签

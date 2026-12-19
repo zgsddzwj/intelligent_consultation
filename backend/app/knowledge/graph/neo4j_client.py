@@ -12,70 +12,38 @@ from app.utils.logger import app_logger
 settings = get_settings()
 
 
+from app.infrastructure.ttl_lru import TTLLRUCache
+
+
 class LRUCache:
-    """线程安全的LRU缓存"""
-    
+    """线程安全的LRU缓存（基于统一 TTLLRUCache，保留原始查询文本以支持模式失效）"""
+
     def __init__(self, max_size: int = 100, ttl: int = 300):
-        self._cache: OrderedDict[str, Any] = OrderedDict()
-        self._timestamps: Dict[str, float] = {}
-        self._max_size = max_size
-        self._ttl = ttl
-        self._lock = threading.Lock()
-    
+        self._store = TTLLRUCache(max_size=max_size, default_ttl=ttl)
+
     def _make_key(self, query: str, params: Dict) -> str:
         """生成缓存键"""
         key_data = f"{query}:{json.dumps(params, sort_keys=True, default=str)}"
         return hashlib.sha256(key_data.encode()).hexdigest()[:16]
-    
+
     def get(self, query: str, params: Dict) -> Optional[Any]:
         """获取缓存结果"""
-        key = self._make_key(query, params)
-        with self._lock:
-            if key in self._cache:
-                # 检查TTL
-                if time.time() - self._timestamps.get(key, 0) > self._ttl:
-                    del self._cache[key]
-                    del self._timestamps[key]
-                    return None
-                
-                self._cache.move_to_end(key)
-                return self._cache[key]
-            return None
-    
+        return self._store.get(self._make_key(query, params))
+
     def set(self, query: str, params: Dict, value: Any):
-        """设置缓存结果"""
-        key = self._make_key(query, params)
-        with self._lock:
-            if key in self._cache:
-                self._cache.move_to_end(key)
-            self._cache[key] = value
-            self._timestamps[key] = time.time()
-            
-            # 淘汰旧条目
-            while len(self._cache) > self._max_size:
-                old_key, _ = self._cache.popitem(last=False)
-                self._timestamps.pop(old_key, None)
-    
+        """设置缓存结果（保存原始 query 作为 tag，使 invalidate(pattern) 可命中）"""
+        self._store.set(self._make_key(query, params), value, tag=query)
+
     def invalidate(self, pattern: str = None):
         """使缓存失效"""
-        with self._lock:
-            if pattern:
-                keys_to_remove = [k for k in self._cache.keys() if pattern in k]
-                for k in keys_to_remove:
-                    del self._cache[k]
-                    self._timestamps.pop(k, None)
-            else:
-                self._cache.clear()
-                self._timestamps.clear()
-    
-    def get_stats(self) -> Dict[str, int]:
+        if pattern:
+            self._store.invalidate_pattern(pattern)
+        else:
+            self._store.clear()
+
+    def get_stats(self) -> Dict[str, Any]:
         """获取缓存统计"""
-        with self._lock:
-            return {
-                "size": len(self._cache),
-                "max_size": self._max_size,
-                "ttl": self._ttl
-            }
+        return self._store.get_stats()
 
 
 class Neo4jClient:

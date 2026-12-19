@@ -47,6 +47,10 @@ class LocalLRUCache:
             return entry["value"]
 
     def set(self, key: str, value: Any, ttl: Optional[int] = None):
+        effective_ttl = self._default_ttl if ttl is None else ttl
+        if effective_ttl <= 0:
+            self.delete(key)
+            return
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
@@ -56,8 +60,16 @@ class LocalLRUCache:
 
             self._cache[key] = {
                 "value": value,
-                "expires_at": time.time() + (ttl or self._default_ttl)
+                "expires_at": time.time() + effective_ttl
             }
+
+    def delete_pattern(self, pattern: str) -> int:
+        import fnmatch
+        with self._lock:
+            keys = [k for k in self._cache if fnmatch.fnmatch(k, pattern)]
+            for k in keys:
+                del self._cache[k]
+            return len(keys)
 
     def delete(self, key: str) -> bool:
         with self._lock:
@@ -323,11 +335,10 @@ def invalidate_cache(key_pattern: str, invalidate_l1: bool = True) -> int:
     """使缓存失效（L1 + L2）"""
     deleted_count = 0
 
-    # 失效L1
+    # 失效L1（按模式精准删除而非清空全量）
     if invalidate_l1:
-        # L1不支持pattern匹配，这里简单清空（生产环境可优化）
-        local_cache.clear()
-        app_logger.info("L1本地缓存已清空")
+        l1_removed = local_cache.delete_pattern(key_pattern)
+        app_logger.info(f"L1本地缓存失效: {l1_removed} 个键, 模式: {key_pattern}")
 
     # 失效L2
     try:
@@ -469,12 +480,16 @@ class CacheManager:
 
     @staticmethod
     def clear_all():
-        """清空所有缓存"""
+        """清空所有应用缓存（使用 SCAN 按 cache:* 前缀删除，避免 flushdb 误删限流/锁账户状态）"""
         local_cache.clear()
         try:
-            rs = _get_redis()
-            rs.client.flushdb()
-            app_logger.info("所有缓存已清空")
+            keys = _scan_keys("cache:*")
+            if keys:
+                rs = _get_redis()
+                batch_size = 100
+                for i in range(0, len(keys), batch_size):
+                    rs.client.delete(*keys[i:i + batch_size])
+            app_logger.info(f"所有应用缓存已清空（{len(keys)} 个 Redis 键）")
         except Exception as e:
             app_logger.error(f"清空Redis缓存失败: {e}")
 
