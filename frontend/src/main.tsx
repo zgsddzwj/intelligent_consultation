@@ -3,10 +3,10 @@
  *
  * 技术栈：
  * - React 18 + TypeScript 5
- * - Vite 5 (构建工具)
+ * - Vite 6 (构建工具)
  * - Ant Design 5 (UI组件库)
  * - @tanstack/react-query 5 (数据请求/缓存)
- * - Zustand 4 (状态管理)
+ * - Zustand 5 (状态管理)
  */
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -23,13 +23,13 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 5 * 60 * 1000,
       gcTime: 10 * 60 * 1000,
-      retry: 2,
-      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
+      // GET 重试统一由 Axios 拦截器（api.ts）负责，避免与 React Query 叠加造成 3×3=9 次重试
+      retry: 0,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
     },
     mutations: {
-      retry: 1,
+      retry: 0,
       onSettled: (_data, error) => {
         if (error) {
           console.warn('[Mutation] 操作失败:', error)

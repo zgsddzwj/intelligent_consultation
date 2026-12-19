@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [
     react(),
-    // 仅在 ANALYZE=true 时启用包体积分析
+    // 仅在 mode === 'analyze' 时启用包体积分析
     mode === 'analyze' && visualizer({
       open: true,
       gzipSize: true,
@@ -38,14 +38,18 @@ export default defineConfig(({ mode }) => {
     // 代码分割策略
     rollupOptions: {
       output: {
-        // 手动分块策略：将大型第三方库拆分为独立 chunk
-        // Vite 6 / Rollup 4：避免循环依赖，底层工具包跟随其消费者分块
+        // 手动分块策略：仅拆分大型特性包，移除 catch-all 'vendor' 以消除 Rollup 循环分包警告
         manualChunks(id) {
-          // 图谱可视化（含整个d3家族，体积大）
-          if (id.includes('node_modules/react-force-graph') || id.includes('node_modules/force-graph') || id.includes('node_modules/d3-')) {
+          if (!id.includes('node_modules')) return
+          // 图谱可视化（含整个d3家族，懒加载）
+          if (
+            id.includes('node_modules/react-force-graph') ||
+            id.includes('node_modules/force-graph') ||
+            id.includes('node_modules/d3-')
+          ) {
             return 'graph-viz'
           }
-          // Markdown渲染链（unified/remark/micromark全家桶，稳定依赖独立分包）
+          // Markdown渲染链（懒加载）
           if (
             id.includes('node_modules/react-markdown') ||
             id.includes('node_modules/remark') ||
@@ -58,24 +62,14 @@ export default defineConfig(({ mode }) => {
           ) {
             return 'markdown'
           }
-          // React 生态核心库 + 其底层依赖（避免 react → vendor → react 循环）
+          // React 生态核心库
           if (
             id.includes('node_modules/react/') ||
             id.includes('node_modules/react-dom/') ||
             id.includes('node_modules/react-router') ||
-            id.includes('node_modules/scheduler/') ||
-            id.includes('node_modules/object-assign') ||
-            id.includes('node_modules/loose-envify')
+            id.includes('node_modules/scheduler/')
           ) {
             return 'react-core'
-          }
-          // Ant Design 组件库体积较大，单独拆分（含 rc-* 底层组件）
-          if (id.includes('node_modules/antd') || id.includes('node_modules/@ant-design') || id.includes('node_modules/rc-')) {
-            return 'antd'
-          }
-          // 其他 node_modules 按通用 vendor 打包
-          if (id.includes('node_modules')) {
-            return 'vendor'
           }
         },
         // 静态资源命名规则，便于缓存
@@ -101,7 +95,8 @@ export default defineConfig(({ mode }) => {
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,
+        // 保留 console.error 以便生产环境 ErrorBoundary/异常上报可见
+        pure_funcs: ['console.log', 'console.debug', 'console.info'],
         drop_debugger: true,
       },
       format: {

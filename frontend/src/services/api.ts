@@ -95,11 +95,15 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** 统一后端 API 基础地址（REST 与 SSE 共用 VITE_API_BASE_URL） */
+export const API_ORIGIN = import.meta.env.VITE_API_BASE_URL ?? ''
+export const API_BASE_URL = `${API_ORIGIN}/api/v1`
+
 /**
  * API客户端配置
  */
 const apiClient: AxiosInstance = axios.create({
-  baseURL: '/api/v1',
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -214,10 +218,11 @@ apiClient.interceptors.response.use(
       const { status, data } = error.response
       const isRetryable = RETRYABLE_STATUS.has(status)
 
+      const rawDetail = (data as { detail?: unknown } | undefined)?.detail
       const apiError = new ApiError(
         status,
         data?.error?.code || `HTTP_${status}`,
-        data?.error?.message || error.message,
+        data?.error?.message || (typeof rawDetail === 'string' ? rawDetail : undefined) || error.message,
         data?.error?.request_id,
         data?.error?.details,
         isRetryable
@@ -226,9 +231,6 @@ apiClient.interceptors.response.use(
       switch (status) {
         case 401:
           clearAuthToken()
-          if (!window.location.pathname.startsWith('/login')) {
-            window.location.href = '/login'
-          }
           window.dispatchEvent(new CustomEvent('auth:logout', { detail: { reason: 'token_expired' } }))
           break
         case 403:
@@ -265,6 +267,11 @@ apiClient.interceptors.response.use(
  * 判断是否应该重试
  */
 function shouldRetry(error: AxiosError, config: InternalAxiosRequestConfig): boolean {
+  // 已主动取消/中止的请求绝不重试
+  if (axios.isCancel(error) || error.code === 'ERR_CANCELED' || error.name === 'CanceledError' || error.name === 'AbortError') {
+    return false
+  }
+
   // 已经达到最大重试次数
   if ((config._retryCount || 0) >= MAX_RETRY_COUNT) return false
 
