@@ -122,27 +122,14 @@
   --sidebar-text-active: #ffffff;
   --sidebar-text-muted: rgba(148, 163, 184, 0.6);
   --sidebar-border: rgba(255, 255, 255, 0.06);
+  /* 补齐此前组件引用但未定义的语义变量，避免浅色模式下颜色回退不一致 */
+  --background-light: #f8fafc;
+  --bg-secondary: #f8fafc;
+  --border-color-light: #f1f5f9;
 }
 
-/* ========== 暗色模式 ========== */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text-primary: #f1f5f9;
-    --text-secondary: #cbd5e1;
-    --text-hint: #64748b;
-    --border-color: rgba(255, 255, 255, 0.08);
-    --border-color-strong: rgba(255, 255, 255, 0.15);
-    --divider-color: rgba(255, 255, 255, 0.06);
-    --background-body: #0f172a;
-    --background-white: #1e293b;
-    --background-warm: #1e293b;
-    --background-card: #1e293b;
-    --background-overlay: rgba(30, 41, 59, 0.92);
-    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
-    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.4);
-  }
-}
+/* 说明：main.tsx 锁定 Ant Design 5 为 defaultAlgorithm（浅色主题），
+   此处移除未同步的 @media (prefers-color-scheme: dark) 变量覆写，避免暗色系统下深浅混搭对比度异常。 */
 
 [data-theme="dark"] {
   --text-primary: #f1f5f9;
@@ -802,23 +789,6 @@ button:focus-visible {
 
 .skip-link:focus {
   top: 0;
-}
-
-/* ========== 聊天消息复制按钮 hover 效果 ========== */
-.message-copy-btn {
-  opacity: 0 !important;
-  transition: opacity var(--transition-fast) !important;
-}
-
-div:hover > .message-copy-btn,
-div:hover .message-copy-btn {
-  opacity: 0.6 !important;
-}
-
-div:hover > .message-copy-btn:hover,
-div:hover .message-copy-btn:hover {
-  opacity: 1 !important;
-  background: var(--primary-50) !important;
 }
 
 /* ========== 打印 ========== */

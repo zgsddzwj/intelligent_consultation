@@ -93,6 +93,33 @@ export default function KnowledgeGraph() {
   const [loading, setLoading] = useState(false)
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
   const [neo4jAvailable, setNeo4jAvailable] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const graphContainerRef = useRef<HTMLDivElement>(null)
+  const [graphSize, setGraphSize] = useState<{ width: number; height: number }>({ width: 0, height: 520 })
+
+  // 使用 ResizeObserver 精确测量图谱容器尺寸，防止 ForceGraph2D 默认溢出整个视口
+  useEffect(() => {
+    const el = graphContainerRef.current
+    if (!el) return
+    const updateSize = () => {
+      setGraphSize({ width: el.clientWidth, height: el.clientHeight || 520 })
+    }
+    updateSize()
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateSize)
+      ro.observe(el)
+      return () => ro.disconnect()
+    }
+    window.addEventListener('resize', updateSize)
+    return () => window.removeEventListener('resize', updateSize)
+  }, [])
+
+  // 卸载时还原光标样式
+  useEffect(() => {
+    return () => {
+      document.body.style.cursor = 'default'
+    }
+  }, [])
 
   // 获取科室列表
   const { data: departmentsData } = useQuery({
@@ -109,6 +136,7 @@ export default function KnowledgeGraph() {
   const fetchGraphData = useCallback(async (department?: string) => {
     const requestId = ++fetchRequestIdRef.current
     setLoading(true)
+    setLoadError(null)
     try {
       const response = await knowledgeApi.getGraphVisualization({
         department: department || undefined,
@@ -119,8 +147,9 @@ export default function KnowledgeGraph() {
       setNeo4jAvailable(response.neo4j_available !== false)
     } catch (error) {
       if (requestId !== fetchRequestIdRef.current) return
-      message.error('加载知识图谱失败: ' + (error instanceof ApiError ? error.message : '未知错误'))
-      setNeo4jAvailable(false)
+      const errMsg = error instanceof ApiError ? error.message : '未知错误'
+      message.error('加载知识图谱失败: ' + errMsg)
+      setLoadError(errMsg)
     } finally {
       if (requestId === fetchRequestIdRef.current) {
         setLoading(false)
@@ -243,6 +272,7 @@ export default function KnowledgeGraph() {
       >
         {/* 图谱容器 */}
         <div
+          ref={graphContainerRef}
           style={{
             height: '520px',
             position: 'relative',
@@ -272,8 +302,8 @@ export default function KnowledgeGraph() {
             </div>
           )}
 
-          {/* Neo4j 不可用提示 */}
-          {!loading && !neo4jAvailable && (
+          {/* Neo4j 不可用或请求失败提示 */}
+          {!loading && (!neo4jAvailable || loadError) && (
             <div
               style={{
                 position: 'absolute',
@@ -287,10 +317,10 @@ export default function KnowledgeGraph() {
             >
               <ApiOutlined style={{ fontSize: '48px', color: 'var(--text-hint)' }} />
               <Text style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                知识图谱服务暂不可用
+                {loadError ? '加载知识图谱失败' : '知识图谱服务暂不可用'}
               </Text>
               <Text type="secondary" style={{ fontSize: '13px' }}>
-                Neo4j 数据库未连接，请启动后重试
+                {loadError || 'Neo4j 数据库未连接，请启动后重试'}
               </Text>
               <Button
                 icon={<ReloadOutlined />}
@@ -303,7 +333,7 @@ export default function KnowledgeGraph() {
           )}
 
           {/* 空状态 */}
-          {!loading && neo4jAvailable && graphData.nodes.length === 0 && (
+          {!loading && neo4jAvailable && !loadError && graphData.nodes.length === 0 && (
             <div
               style={{
                 position: 'absolute',
@@ -324,13 +354,13 @@ export default function KnowledgeGraph() {
           )}
 
           {/* 力导向图 */}
-          {!loading && graphData.nodes.length > 0 && (
+          {!loading && !loadError && graphData.nodes.length > 0 && graphSize.width > 0 && (
             <ForceGraph2D<GraphNode, GraphLink>
               graphData={graphData}
               nodeLabel={(node) => `${node.label}`}
               nodeColor={(node) => getNodeColor(node)}
               linkLabel={(link) => link.label || ''}
-              nodeVal={(node) => Math.sqrt(node.properties?.length || 1) * 10 + 5}
+              nodeVal={(node) => Math.sqrt(Object.keys(node.properties || {}).length || 1) * 4 + 4}
               nodeRelSize={6}
               linkDirectionalArrowLength={6}
               linkDirectionalArrowRelPos={1}
@@ -345,8 +375,8 @@ export default function KnowledgeGraph() {
               enableZoomInteraction={true}
               enablePanInteraction={true}
               backgroundColor="transparent"
-              width={undefined}
-              height={undefined}
+              width={graphSize.width}
+              height={graphSize.height}
             />
           )}
         </div>

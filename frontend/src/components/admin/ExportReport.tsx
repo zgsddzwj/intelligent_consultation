@@ -7,6 +7,8 @@ import {
   ExportOutlined, FileTextOutlined, DownloadOutlined,
   DatabaseOutlined, TeamOutlined, MonitorOutlined,
 } from '@ant-design/icons'
+import { adminApi } from '../../services/admin'
+import { getErrorMessage } from '../../utils/errors'
 
 const { Text, Paragraph } = Typography
 
@@ -30,11 +32,10 @@ export default function ExportReport() {
 
     setExporting(true)
     try {
-      const { adminApi } = await import('../../services/admin')
       const blob = await adminApi.exportReport({ format, sections })
 
-      // 创建下载链接
-      const url = window.URL.createObjectURL(blob as unknown as Blob)
+      // 创建下载链接并延迟释放 ObjectURL，确保浏览器完成读取
+      const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
       const ext = format === 'csv' ? 'csv' : 'json'
@@ -43,12 +44,11 @@ export default function ExportReport() {
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
-      window.URL.revokeObjectURL(url)
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000)
 
       message.success('报告导出成功')
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '导出失败'
-      message.error(msg)
+      message.error(getErrorMessage(err, '导出失败'))
     } finally {
       setExporting(false)
     }
@@ -151,8 +151,10 @@ export default function ExportReport() {
       {/* 导出摘要 */}
       <div style={{ marginTop: '24px', textAlign: 'center' }}>
         <Paragraph type="secondary" style={{ fontSize: '12px' }}>
-          当前选择：{format.toUpperCase()} 格式 · {sections.length} 个模块 ·
-          包含 {sections.map(s => sectionOptions.find(o => o.value === s)?.label).join('、')}
+          当前选择：{format.toUpperCase()} 格式 · {sections.length} 个模块
+          {sections.length > 0
+            ? ` · 包含 ${sections.map(s => sectionOptions.find(o => o.value === s)?.label).filter(Boolean).join('、')}`
+            : ' · 尚未选择导出模块'}
         </Paragraph>
       </div>
     </div>

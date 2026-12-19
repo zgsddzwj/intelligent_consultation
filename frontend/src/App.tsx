@@ -13,8 +13,11 @@ import {
   MenuUnfoldOutlined,
   LogoutOutlined,
 } from '@ant-design/icons'
-import { getAuthUser, clearAuthToken, isAuthenticated } from './services/auth'
+import { useAuthStore, isJwtExpired } from './stores/auth'
 import type { MenuProps } from 'antd'
+
+const DOCTOR_ROLES = ['doctor', 'admin']
+const ADMIN_ROLES = ['admin']
 
 // ========== 代码分割 + 懒加载 ==========
 const DoctorDashboard = lazy(() => import('./pages/DoctorDashboard'))
@@ -60,17 +63,13 @@ const menuItems: MenuProps['items'] = [
 function SiderContent({ collapsed }: { collapsed: boolean }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const [authUser, setAuthUser] = useState(getAuthUser())
-
-  useEffect(() => {
-    const onLogout = () => setAuthUser(null)
-    window.addEventListener('auth:logout', onLogout)
-    return () => window.removeEventListener('auth:logout', onLogout)
-  }, [])
+  const authUser = useAuthStore((s) => s.user)
+  const token = useAuthStore((s) => s.token)
+  const clearAuth = useAuthStore((s) => s.clearAuth)
+  const hasValidToken = !!token && !isJwtExpired(token)
 
   const handleLogout = () => {
-    clearAuthToken()
-    setAuthUser(null)
+    clearAuth()
     navigate('/')
   }
 
@@ -199,7 +198,7 @@ function SiderContent({ collapsed }: { collapsed: boolean }) {
                   textOverflow: 'ellipsis',
                 }}
               >
-                {authUser?.username || (isAuthenticated() ? '已登录' : '访客')}
+                {authUser?.username || (hasValidToken ? '已登录' : '访客')}
               </Text>
               {authUser ? (
                 <Text
@@ -233,7 +232,9 @@ function AppLayout() {
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [isMobile, setIsMobile] = useState(false)
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  )
 
   // 检测移动端
   useEffect(() => {
@@ -352,7 +353,7 @@ function AppLayout() {
                 <Route
                   path="/doctor"
                   element={
-                    <AuthGuard requireAuth allowedRoles={['doctor', 'admin']}>
+                    <AuthGuard requireAuth allowedRoles={DOCTOR_ROLES}>
                       <DoctorDashboard />
                     </AuthGuard>
                   }
@@ -360,7 +361,7 @@ function AppLayout() {
                 <Route
                   path="/admin"
                   element={
-                    <AuthGuard requireAuth allowedRoles={['admin']}>
+                    <AuthGuard requireAuth allowedRoles={ADMIN_ROLES}>
                       <AdminPanel />
                     </AuthGuard>
                   }
@@ -396,7 +397,7 @@ function AppLayout() {
           }}
         >
           <Text type="secondary" style={{ fontSize: '12px' }}>
-            ©2026 智能医疗管家平台 · 本系统仅提供医疗信息参考，不替代医生诊断 · v3.3.0
+            ©2026 智能医疗管家平台 · 本系统仅提供医疗信息参考，不替代医生诊断 · v3.4.0
           </Text>
         </Footer>
       </Layout>

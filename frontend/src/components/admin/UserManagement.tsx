@@ -8,14 +8,14 @@ import {
   ReloadOutlined, TeamOutlined, CheckCircleOutlined, StopOutlined,
 } from '@ant-design/icons'
 import { adminApi, type AdminUser } from '../../services/admin'
-import { ApiError } from '../../services/api'
+import { getErrorMessage, ROLE_LABELS } from '../../utils/errors'
 
 const { Option } = Select
 
 const roleConfig: Record<string, { label: string; color: string }> = {
-  admin: { label: '管理员', color: 'red' },
-  doctor: { label: '医生', color: 'blue' },
-  patient: { label: '患者', color: 'green' },
+  admin: { label: ROLE_LABELS.admin, color: 'red' },
+  doctor: { label: ROLE_LABELS.doctor, color: 'blue' },
+  patient: { label: ROLE_LABELS.patient, color: 'green' },
 }
 
 export default function UserManagement() {
@@ -34,6 +34,7 @@ export default function UserManagement() {
   const [editRole, setEditRole] = useState<string>('patient')
   const [editActive, setEditActive] = useState(true)
   const [editFullName, setEditFullName] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const fetchUsers = useCallback(async () => {
     setLoading(true)
@@ -47,8 +48,7 @@ export default function UserManagement() {
       setUsers(res.users || [])
       setTotal(res.total)
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '加载用户列表失败'
-      message.error(msg)
+      message.error(getErrorMessage(err, '加载用户列表失败'))
     } finally {
       setLoading(false)
     }
@@ -72,7 +72,8 @@ export default function UserManagement() {
   }, [])
 
   const handleSaveEdit = useCallback(async () => {
-    if (!editingUser) return
+    if (!editingUser || saving) return
+    setSaving(true)
     try {
       await adminApi.updateUser(editingUser.id, {
         role: editRole,
@@ -83,19 +84,20 @@ export default function UserManagement() {
       setEditModalVisible(false)
       fetchUsers()
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '更新失败'
-      message.error(msg)
+      message.error(getErrorMessage(err, '更新失败'))
+    } finally {
+      setSaving(false)
     }
-  }, [editingUser, editRole, editActive, editFullName, fetchUsers])
+  }, [editingUser, saving, editRole, editActive, editFullName, fetchUsers])
 
   const handleDelete = useCallback(async (userId: number) => {
     try {
       await adminApi.deleteUser(userId)
       message.success('用户删除成功')
+      setSelectedRowKeys((keys) => keys.filter((k) => k !== userId))
       fetchUsers()
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '删除失败'
-      message.error(msg)
+      message.error(getErrorMessage(err, '删除失败'))
     }
   }, [fetchUsers])
 
@@ -111,8 +113,7 @@ export default function UserManagement() {
       setSelectedRowKeys([])
       fetchUsers()
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : `批量${actionText}失败`
-      message.error(msg)
+      message.error(getErrorMessage(err, `批量${actionText}失败`))
     }
   }, [selectedRowKeys, fetchUsers])
 
@@ -122,8 +123,7 @@ export default function UserManagement() {
       message.success(`用户已${!user.is_active ? '启用' : '禁用'}`)
       fetchUsers()
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '操作失败'
-      message.error(msg)
+      message.error(getErrorMessage(err, '操作失败'))
     }
   }, [fetchUsers])
 
@@ -239,7 +239,15 @@ export default function UserManagement() {
           placeholder="搜索用户名/邮箱"
           prefix={<SearchOutlined />}
           value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value
+            setKeyword(val)
+            if (!val) {
+              setAppliedKeyword('')
+              setPage(1)
+              setSelectedRowKeys([])
+            }
+          }}
           onPressEnter={handleSearch}
           style={{ width: 240 }}
           allowClear
@@ -247,7 +255,11 @@ export default function UserManagement() {
         <Select
           placeholder="角色筛选"
           value={roleFilter || undefined}
-          onChange={(val) => setRoleFilter(val || '')}
+          onChange={(val) => {
+            setRoleFilter(val || '')
+            setPage(1)
+            setSelectedRowKeys([])
+          }}
           allowClear
           style={{ width: 120 }}
         >
@@ -296,7 +308,7 @@ export default function UserManagement() {
           total,
           showSizeChanger: true,
           showTotal: (t) => `共 ${t} 条`,
-          onChange: (p, ps) => { setPage(p); setPageSize(ps) },
+          onChange: (p, ps) => { setPage(p); setPageSize(ps); setSelectedRowKeys([]) },
         }}
       />
 
@@ -305,26 +317,27 @@ export default function UserManagement() {
         title={`编辑用户 — ${editingUser?.username || ''}`}
         open={editModalVisible}
         onOk={handleSaveEdit}
+        confirmLoading={saving}
         onCancel={() => setEditModalVisible(false)}
         okText="保存"
         cancelText="取消"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px 0' }}>
           <div>
-            <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px' }}>角色</label>
-            <Select value={editRole} onChange={setEditRole} style={{ width: '100%' }}>
+            <label htmlFor="edit-user-role" style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px' }}>角色</label>
+            <Select id="edit-user-role" value={editRole} onChange={setEditRole} style={{ width: '100%' }}>
               <Option value="admin">管理员</Option>
               <Option value="doctor">医生</Option>
               <Option value="patient">患者</Option>
             </Select>
           </div>
           <div>
-            <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px' }}>姓名</label>
-            <Input value={editFullName} onChange={(e) => setEditFullName(e.target.value)} placeholder="输入姓名（可选）" />
+            <label htmlFor="edit-user-fullname" style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px' }}>姓名</label>
+            <Input id="edit-user-fullname" value={editFullName} onChange={(e) => setEditFullName(e.target.value)} placeholder="输入姓名（可选）" />
           </div>
           <div>
-            <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px' }}>账号状态</label>
-            <Switch checked={editActive} onChange={setEditActive} checkedChildren="启用" unCheckedChildren="禁用" />
+            <label htmlFor="edit-user-active" style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px' }}>账号状态</label>
+            <Switch id="edit-user-active" checked={editActive} onChange={setEditActive} checkedChildren="启用" unCheckedChildren="禁用" />
           </div>
         </div>
       </Modal>
