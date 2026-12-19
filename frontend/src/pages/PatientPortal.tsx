@@ -14,8 +14,10 @@ import { ChatMessage, TypingIndicator, WelcomeScreen } from '../components/chat'
 import VoiceInput from '../components/voice/VoiceInput'
 import { consultationApi } from '../services/consultation'
 import { useConsultationStore } from '../stores/consultation'
-import { post, ApiError, createCancellableRequest } from '../services/api'
-import { getAuthUser } from '../services/auth'
+import { createCancellableRequest } from '../services/api'
+import { imageAnalysisApi } from '../services/imageAnalysis'
+import { useAuthStore } from '../stores/auth'
+import { getErrorMessage } from '../utils/errors'
 import type { ChatRequest } from '../types/chat'
 
 const { TextArea } = Input
@@ -49,15 +51,26 @@ export default function PatientPortal() {
   const thinkingStepsRef = useRef<Array<{ content: string; ts: number }>>([])  // 累加 thinking 步骤
   const [isStreaming, setIsStreaming] = useState(false)
   const [hasFirstToken, setHasFirstToken] = useState(false)
+  const [isUploading, setIsUploading] = useState(false)
   const streamCancelRef = useRef<(() => void) | null>(null)
+  const streamGenRef = useRef(0)
+
+  const resetStreamState = useCallback(() => {
+    streamGenRef.current += 1
+    streamCancelRef.current?.()
+    streamCancelRef.current = null
+    setIsStreaming(false)
+    setHasFirstToken(false)
+    contentRef.current = ''
+    thinkingStepsRef.current = []
+  }, [])
 
   // 组件卸载时中断进行中的流式请求，防止残留回调污染新会话
   useEffect(() => {
     return () => {
-      streamCancelRef.current?.()
-      streamCancelRef.current = null
+      resetStreamState()
     }
-  }, [])
+  }, [resetStreamState])
   const [input, setInput] = useState('')
   const [isComposing, setIsComposing] = useState(false) // 中文输入法组合状态
 
@@ -88,7 +101,7 @@ export default function PatientPortal() {
   }, [messages, isStreaming, hasFirstToken])
 
   const buildChatRequest = useCallback((msg: string): ChatRequest => {
-    const authUser = getAuthUser()
+    const authUser = useAuthStore.getState().user
     return {
       message: msg,
       consultation_id: consultationId || undefined,
@@ -105,6 +118,9 @@ export default function PatientPortal() {
     // 添加一个占位的 assistant 消息
     addMessage({ role: 'assistant', content: '', isStreaming: true, isThinking: true })
 
+    const currentGen = ++streamGenRef.current
+    const isStale = () => currentGen !== streamGenRef.current
+
     const cancellable = createCancellableRequest()
     streamCancelRef.current = cancellable.cancel
 
@@ -112,51 +128,57 @@ export default function PatientPortal() {
       await consultationApi.chatStream(
         buildChatRequest(msg),
         {
-      onStart: (cid) => {
-        if (cid) setConsultationId(cid)
-      },
-      onThinking: (content) => {
-        // 累加 thinking 步骤到消息中
-        thinkingStepsRef.current = [...thinkingStepsRef.current, { content, ts: Date.now() }]
-        updateLastMessage({
-          thinkingSteps: thinkingStepsRef.current,
-          isThinking: true,
-        })
-      },
-      onFirstToken: () => {
-        // 思考结束，开始输出回答
-        updateLastMessage({ isThinking: false })
-        setHasFirstToken(true)
-      },
-      onMessage: (chunk) => {
-        // 用 ref 累加，确保闭包中拿到的是最新值
-        contentRef.current += chunk
-        updateLastMessage({ content: contentRef.current, isStreaming: true })
-      },
-      onSources: (sources) => {
-        updateLastMessage({ sources })
-      },
-      onDone: (cid) => {
-        if (cid) setConsultationId(cid)
-        updateLastMessage({ isStreaming: false, isThinking: false })
-        setIsStreaming(false)
-        setHasFirstToken(false)
-        contentRef.current = ''
-        thinkingStepsRef.current = []
-      },
-        onError: (error) => {
-          message.error('发送失败: ' + error)
-          updateLastMessage({ content: '抱歉，处理您的咨询时遇到问题，请重试。', isStreaming: false, isThinking: false })
-          setIsStreaming(false)
-          setHasFirstToken(false)
-          contentRef.current = ''
-          thinkingStepsRef.current = []
-        },
+          onStart: (cid) => {
+            if (isStale()) return
+            if (cid) setConsultationId(cid)
+          },
+          onThinking: (content) => {
+            if (isStale()) return
+            thinkingStepsRef.current = [...thinkingStepsRef.current, { content, ts: Date.now() }]
+            updateLastMessage({
+              thinkingSteps: thinkingStepsRef.current,
+              isThinking: true,
+            })
+          },
+          onFirstToken: () => {
+            if (isStale()) return
+            updateLastMessage({ isThinking: false })
+            setHasFirstToken(true)
+          },
+          onMessage: (chunk) => {
+            if (isStale()) return
+            contentRef.current += chunk
+            updateLastMessage({ content: contentRef.current, isStreaming: true })
+          },
+          onSources: (sources) => {
+            if (isStale()) return
+            updateLastMessage({ sources })
+          },
+          onDone: (cid) => {
+            if (isStale()) return
+            if (cid) setConsultationId(cid)
+            updateLastMessage({ isStreaming: false, isThinking: false })
+            setIsStreaming(false)
+            setHasFirstToken(false)
+            contentRef.current = ''
+            thinkingStepsRef.current = []
+          },
+          onError: (error) => {
+            if (isStale()) return
+            message.error('发送失败: ' + error)
+            updateLastMessage({ content: '抱歉，处理您的咨询时遇到问题，请重试。', isStreaming: false, isThinking: false })
+            setIsStreaming(false)
+            setHasFirstToken(false)
+            contentRef.current = ''
+            thinkingStepsRef.current = []
+          },
         },
         { signal: cancellable.signal }
       )
     } finally {
-      streamCancelRef.current = null
+      if (!isStale()) {
+        streamCancelRef.current = null
+      }
     }
   }, [addMessage, updateLastMessage, setConsultationId, buildChatRequest])
 
@@ -177,6 +199,10 @@ export default function PatientPortal() {
   /** 语音识别完成后直接发送消息 */
   const handleVoiceSend = useCallback((text: string) => {
     if (!text.trim() || isStreaming) return
+    if (text.length > MAX_INPUT_LENGTH) {
+      message.warning(`语音识别内容过长，请控制在 ${MAX_INPUT_LENGTH} 字符以内`)
+      return
+    }
     const userMessage = text.trim()
     addMessage({ role: 'user', content: userMessage })
     setInput('')
@@ -190,10 +216,11 @@ export default function PatientPortal() {
   }, [isStreaming, addMessage, handleStreamChat])
 
   const handleImageUpload = async (file: File) => {
-    // 图片类型校验（后端仅支持 JPG/PNG/GIF/WebP/BMP）
-    const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+    if (isUploading) return false
+    // 图片类型校验（后端支持 JPG/PNG/GIF/WebP/BMP）
+    const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp']
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      message.error('不支持的图片格式，请上传 JPG/PNG/GIF/WebP 格式的图片')
+      message.error('不支持的图片格式，请上传 JPG/PNG/GIF/WebP/BMP 格式的图片')
       return false
     }
     // 图片大小校验（后端限制5MB）
@@ -202,25 +229,35 @@ export default function PatientPortal() {
       return false
     }
 
+    setIsUploading(true)
     try {
-      const formData = new FormData()
-      formData.append('file', file)
+      const response = await imageAnalysisApi.analyze(file)
+      const terms = response.medical_terms
+      let formattedTerms = ''
+      if (Array.isArray(terms) && terms.length > 0) {
+        formattedTerms = terms.join('、')
+      } else if (terms && typeof terms === 'object') {
+        formattedTerms = Object.entries(terms)
+          .filter(([, vals]) => Array.isArray(vals) && vals.length > 0)
+          .map(([k, vals]) => `- ${k}：${vals.join('、')}`)
+          .join('\n')
+      }
 
-      const response = await post<{ analysis_result: string; medical_terms: string[] }>(
-        '/image_analysis/analyze',
-        formData,
-        { headers: { 'Content-Type': 'multipart/form-data' } }
-      )
-
-      const analysisText = `图片分析结果：\n${response.analysis_result}\n\n提取的医疗术语：${JSON.stringify(response.medical_terms, null, 2)}`
+      const analysisBody = typeof response.analysis_result === 'string'
+        ? response.analysis_result
+        : (typeof response.analysis === 'string' ? response.analysis : '已完成图片分析')
+      const analysisText = formattedTerms
+        ? `图片分析结果：\n${analysisBody}\n\n提取的医疗术语：\n${formattedTerms}`
+        : `图片分析结果：\n${analysisBody}`
 
       addMessage({ role: 'user', content: `[图片] ${file.name}` })
       addMessage({ role: 'assistant', content: analysisText })
 
       message.success('图片分析完成')
     } catch (error: unknown) {
-      const msg = error instanceof ApiError ? error.message : (error instanceof Error ? error.message : '未知错误')
-      message.error('图片分析失败: ' + msg)
+      message.error('图片分析失败: ' + getErrorMessage(error, '未知错误'))
+    } finally {
+      setIsUploading(false)
     }
     return false
   }
@@ -270,13 +307,7 @@ export default function PatientPortal() {
                 icon={<DeleteOutlined />}
                 aria-label="清空对话"
                 onClick={() => {
-                  // 中断进行中的流式请求并复位状态，避免残留回调污染清空后的会话
-                  streamCancelRef.current?.()
-                  streamCancelRef.current = null
-                  setIsStreaming(false)
-                  setHasFirstToken(false)
-                  contentRef.current = ''
-                  thinkingStepsRef.current = []
+                  resetStreamState()
                   clearMessages()
                   message.success('对话已清空')
                 }}

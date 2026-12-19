@@ -1,4 +1,4 @@
-import { memo, useState, useMemo, useCallback } from 'react'
+import { memo, useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { Avatar, Tag, Tooltip, Button } from 'antd'
 import { UserOutlined, RobotOutlined, CopyOutlined, CheckOutlined, ExclamationCircleFilled, LinkOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
@@ -77,7 +77,14 @@ const DEFAULT_RISK_INFO = { label: '', color: '#64748b', bg: '#f8fafc' }
 function ChatMessage({ message, index = 0 }: ChatMessageProps) {
   const isUser = message.role === 'user'
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const animationDelay = Math.min(index * 60, 300)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   // 缓存风险信息，避免每次渲染重新创建对象
   const riskInfo = useMemo(
@@ -116,7 +123,8 @@ function ChatMessage({ message, index = 0 }: ChatMessageProps) {
     try {
       await navigator.clipboard.writeText(body || message.content)
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
     } catch {
       // 复制失败静默处理
     }
@@ -258,28 +266,45 @@ function ChatMessage({ message, index = 0 }: ChatMessageProps) {
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {allSources.map((s, i) => {
-                const href = s.url || `https://www.google.com/search?q=${encodeURIComponent(s.title)}`
+                // 仅允许 http/https 协议外链；内部来源无 URL 时渲染为纯文本标签而非劫持至 Google 搜索
+                let safeHref: string | null = null
+                if (s.url) {
+                  try {
+                    const parsed = new URL(s.url, window.location.origin)
+                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                      safeHref = parsed.href
+                    }
+                  } catch {
+                    safeHref = null
+                  }
+                }
+                const chipStyle = {
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '3px 10px',
+                  fontSize: '11px',
+                  background: '#fff',
+                  color: '#2563eb',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '6px',
+                  textDecoration: 'none',
+                  transition: 'all 0.2s',
+                } as const
+                if (!safeHref) {
+                  return (
+                    <span key={i} style={{ ...chipStyle, color: '#475569', borderColor: '#cbd5e1' }}>
+                      <span>{s.title}</span>
+                    </span>
+                  )
+                }
                 return (
                   <a
                     key={i}
-                    href={href}
+                    href={safeHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '3px 10px',
-                      fontSize: '11px',
-                      background: '#fff',
-                      color: '#2563eb',
-                      border: '1px solid #bfdbfe',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      textDecoration: 'none',
-                      transition: 'all 0.2s',
-                      maxWidth: '240px',
-                    }}
+                    style={{ ...chipStyle, cursor: 'pointer', maxWidth: '240px' }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.background = '#eff6ff'
                       e.currentTarget.style.borderColor = '#2563eb'
@@ -333,7 +358,7 @@ function ChatMessage({ message, index = 0 }: ChatMessageProps) {
               padding: '0 4px',
             }}
           >
-            <VoicePlayer text={message.content} />
+            <VoicePlayer text={body || message.content} />
             <Tooltip title={copied ? '已复制' : '复制内容'}>
               <Button
                 type="text"

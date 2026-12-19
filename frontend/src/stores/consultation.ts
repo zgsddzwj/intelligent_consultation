@@ -69,12 +69,16 @@ export const useConsultationStore = create<ConsultationState>()(
             messages: state.messages,
             consultationId: state.consultationId,
           }),
-          // 恢复时清理流式瞬态标志，避免刷新后消息永久卡在"思考中"
+          // 恢复时不可变地清理流式瞬态标志并过滤空占位回复，避免刷新后消息卡在"思考中"
           onRehydrateStorage: () => (state) => {
-            state?.messages?.forEach((m) => {
-              m.isStreaming = false
-              m.isThinking = false
-            })
+            if (!state?.messages) return
+            state.messages = state.messages
+              .filter((m) => !(m.role === 'assistant' && m.isStreaming && !m.content))
+              .map((m) => ({
+                ...m,
+                isStreaming: false,
+                isThinking: false,
+              }))
           },
         }
       )

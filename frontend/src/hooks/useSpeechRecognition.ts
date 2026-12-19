@@ -38,14 +38,16 @@ export function useSpeechRecognition(lang: string = 'zh-CN'): UseSpeechRecogniti
   const [finalTranscript, setFinalTranscript] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const recognitionRef = useRef<any>(null)
+  const recognitionRef = useRef<SpeechRecognition | null>(null)
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const langRef = useRef(lang)
 
-  // 检测浏览器是否支持 Web Speech API（只计算一次）
+  // 检测浏览器是否支持 Web Speech API（复用 vite-env.d.ts 全局声明）
   const SpeechRecognitionClass = useMemo(
     () =>
       typeof window !== 'undefined'
-        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-        : null,
+        ? window.SpeechRecognition || window.webkitSpeechRecognition
+        : undefined,
     []
   )
 
@@ -122,8 +124,16 @@ export function useSpeechRecognition(lang: string = 'zh-CN'): UseSpeechRecogniti
       return
     }
 
-    // 复用已有实例或创建新的
-    if (!recognitionRef.current) {
+    // 语言变化时重建识别实例，避免沿用旧 lang
+    if (!recognitionRef.current || langRef.current !== lang) {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort()
+        } catch {
+          // 忽略
+        }
+      }
+      langRef.current = lang
       recognitionRef.current = initRecognition()
     }
 
@@ -134,18 +144,23 @@ export function useSpeechRecognition(lang: string = 'zh-CN'): UseSpeechRecogniti
       recognition.start()
       setIsListening(true)
     } catch {
-      // 可能上一次识别还未完全停止，重试一次
+      // 可能上一次识别还未完全停止，延迟重试一次并保护异步异常
       try {
         recognition.stop()
-        setTimeout(() => {
-          recognition.start()
-          setIsListening(true)
+        if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = setTimeout(() => {
+          try {
+            recognition.start()
+            setIsListening(true)
+          } catch {
+            setError('无法启动语音识别，请刷新页面重试')
+          }
         }, 200)
       } catch {
         setError('无法启动语音识别，请刷新页面重试')
       }
     }
-  }, [SpeechRecognitionClass, initRecognition])
+  }, [SpeechRecognitionClass, initRecognition, lang])
 
   const stopListening = useCallback(() => {
     const recognition = recognitionRef.current
@@ -165,9 +180,10 @@ export function useSpeechRecognition(lang: string = 'zh-CN'): UseSpeechRecogniti
     setError(null)
   }, [])
 
-  // 组件卸载时清理
+  // 组件卸载时清理定时器与识别实例
   useEffect(() => {
     return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort()

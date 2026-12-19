@@ -63,8 +63,17 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const playTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // 文本变化时重置已缓存的音频 URL，避免播放旧文本语音
+  useEffect(() => {
+    setAudioUrl(null)
+    setIsPlaying(false)
+  }, [text])
 
   const handlePlay = useCallback(async () => {
+    if (isLoading) return
+
     // 如果已有音频 URL，直接播放/暂停切换
     if (audioUrl && audioRef.current) {
       if (isPlaying) {
@@ -88,8 +97,9 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
       const result = await speechApi.tts(ttsText)
       if (result.audio_url) {
         setAudioUrl(result.audio_url)
+        if (playTimerRef.current) clearTimeout(playTimerRef.current)
         // 等待 audio 元素渲染后自动播放
-        setTimeout(() => {
+        playTimerRef.current = setTimeout(() => {
           audioRef.current?.play().catch(() => {
             message.info('请再次点击播放按钮收听')
           })
@@ -103,18 +113,19 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
     } finally {
       setIsLoading(false)
     }
-  }, [audioUrl, isPlaying, text])
+  }, [audioUrl, isLoading, isPlaying, text])
 
-  // 组件卸载时停止播放，避免音频继续播放
+  // 每次 audioUrl 变化或组件卸载时，停止上一个 audio 元素并清理待执行定时器
   useEffect(() => {
     const audio = audioRef.current
     return () => {
+      if (playTimerRef.current) clearTimeout(playTimerRef.current)
       if (audio) {
         audio.pause()
         audio.src = ''
       }
     }
-  }, [])
+  }, [audioUrl])
 
   // 文本为空时不渲染
   if (!text || !text.trim()) return null
@@ -125,6 +136,9 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
         <Button
           type="text"
           size="small"
+          loading={isLoading}
+          disabled={isLoading}
+          aria-label={isLoading ? '正在合成语音' : isPlaying ? '暂停播放' : '播放语音'}
           icon={
             isLoading ? (
               <LoadingOutlined />

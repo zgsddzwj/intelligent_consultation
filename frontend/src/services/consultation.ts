@@ -1,5 +1,6 @@
-import { post, get } from './api'
+import { API_BASE_URL, post, get } from './api'
 import { clearAuthToken } from './auth'
+import { useAuthStore } from '../stores/auth'
 import type {
   ChatRequest,
   SourceRef,
@@ -85,10 +86,9 @@ export const consultationApi = {
     callbacks: ChatStreamCallbacks,
     options?: ChatStreamOptions
   ): Promise<void> => {
-    const token = localStorage.getItem('auth_token')
-    // 优先使用环境变量配置的后端地址，未配置时走同源路径（开发环境由 vite 代理转发）
-    const baseURL = import.meta.env.VITE_API_BASE_URL ?? ''
-    const url = `${baseURL}/api/v1/consultation/chat/stream`
+    const token = useAuthStore.getState().token
+    // 与 Axios 统一复用 API_BASE_URL（支持 VITE_API_BASE_URL 覆盖）
+    const url = `${API_BASE_URL}/consultation/chat/stream`
 
     // 内部控制器：既响应调用方的 signal，也支持空闲超时自动中断
     const controller = new AbortController()
@@ -149,8 +149,48 @@ export const consultationApi = {
         }
       }
 
+      const dispatchEventBlock = (rawEvent: string): boolean => {
+        const dataLines = rawEvent
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).replace(/^ /, ''))
+        if (dataLines.length === 0) return false
+
+        try {
+          const event = JSON.parse(dataLines.join('\n')) as ChatStreamEvent
+
+          switch (event.type) {
+            case 'start':
+              callbacks.onStart?.(event.consultation_id)
+              break
+            case 'thinking':
+              callbacks.onThinking?.(event.content || '')
+              break
+            case 'first_token':
+              callbacks.onFirstToken?.()
+              break
+            case 'message':
+              callbacks.onMessage?.(event.content || '')
+              break
+            case 'sources':
+              callbacks.onSources?.(event.sources || [])
+              break
+            case 'done':
+              callbacks.onDone?.(event.consultation_id)
+              return true
+            case 'error':
+              callbacks.onError?.(event.error || '未知错误')
+              return true
+          }
+        } catch (e) {
+          console.warn('SSE事件解析失败:', e)
+        }
+        return false
+      }
+
       // reading 标志控制循环退出；done/error 事件通过 return 直接结束整个函数
       let reading = true
+      let terminalEmitted = false
       while (reading) {
         const result = await readWithTimeout()
         if (result === null) {
@@ -160,6 +200,11 @@ export const consultationApi = {
         }
         const { done, value } = result
         if (done) {
+          // 流正常结束时冲洗 decoder 与尾部缓冲，避免丢失最后一条无空行结尾的 SSE 事件
+          buffer += decoder.decode()
+          if (buffer.trim()) {
+            terminalEmitted = dispatchEventBlock(buffer) || terminalEmitted
+          }
           reading = false
           continue
         }
@@ -171,42 +216,16 @@ export const consultationApi = {
         buffer = events.pop() || ''
 
         for (const rawEvent of events) {
-          const dataLines = rawEvent
-            .split(/\r?\n/)
-            .filter((l) => l.startsWith('data:'))
-            .map((l) => l.slice(5).replace(/^ /, ''))
-          if (dataLines.length === 0) continue
-
-          try {
-            const event = JSON.parse(dataLines.join('\n')) as ChatStreamEvent
-
-            switch (event.type) {
-              case 'start':
-                callbacks.onStart?.(event.consultation_id)
-                break
-              case 'thinking':
-                callbacks.onThinking?.(event.content || '')
-                break
-              case 'first_token':
-                callbacks.onFirstToken?.()
-                break
-              case 'message':
-                callbacks.onMessage?.(event.content || '')
-                break
-              case 'sources':
-                callbacks.onSources?.(event.sources || [])
-                break
-              case 'done':
-                callbacks.onDone?.(event.consultation_id)
-                return
-              case 'error':
-                callbacks.onError?.(event.error || '未知错误')
-                return
-            }
-          } catch (e) {
-            console.warn('SSE事件解析失败:', e)
+          if (dispatchEventBlock(rawEvent)) {
+            terminalEmitted = true
+            return
           }
         }
+      }
+
+      // 若服务端未发送显式 done/error 事件便关闭连接，兜底调用 onDone 防止输入框永久锁定
+      if (!terminalEmitted && !controller.signal.aborted) {
+        callbacks.onDone?.()
       }
     } catch (error) {
       // AbortError 不触发 onError（属于正常取消）

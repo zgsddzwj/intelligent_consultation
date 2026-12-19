@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, memo } from 'react'
 import { Collapse } from 'antd'
 import {
   BulbOutlined,
@@ -44,7 +44,7 @@ function ThinkingPanel({ steps, isThinking }: ThinkingPanelProps) {
   return (
     <Collapse
       activeKey={activeKeys}
-      onChange={(keys) => setActiveKeys(keys as string[])}
+      onChange={(keys) => setActiveKeys(Array.isArray(keys) ? keys.map(String) : [String(keys)])}
       ghost
       size="small"
       style={{
@@ -98,4 +98,4 @@ function ThinkingPanel({ steps, isThinking }: ThinkingPanelProps) {
   )
 }
 
-export default ThinkingPanel
+export default memo(ThinkingPanel)
