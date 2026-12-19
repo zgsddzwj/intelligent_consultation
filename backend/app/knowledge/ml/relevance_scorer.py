@@ -115,10 +115,15 @@ class RelevanceScorer:
         return score
     
     def _calculate_query_similarity(self, result: Dict[str, Any], query: str) -> float:
-        """计算查询相似度（简化版，使用关键词重叠）"""
-        query_words = set(query.lower().split())
+        """计算查询相似度（中文优先使用 jieba 分词，避免空格 split 失效）"""
         result_text = result.get("text", "").lower()
-        result_words = set(result_text.split())
+        try:
+            import jieba
+            query_words = {w.strip().lower() for w in jieba.cut(query) if len(w.strip()) > 1}
+            result_words = {w.strip().lower() for w in jieba.cut(result_text) if len(w.strip()) > 1}
+        except ImportError:
+            query_words = set(query.lower().split())
+            result_words = set(result_text.split())
         
         if not query_words or not result_words:
             return 0.0

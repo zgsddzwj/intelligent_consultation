@@ -153,15 +153,15 @@ async def upload_document(
             storage_type=storage_type,
             storage_bucket=storage_bucket,
             file_size=file_size,
-            file_type=os.path.splitext(file.filename)[1],
+            file_type=os.path.splitext(file.filename or "")[1],
             content="\n\n".join(texts),
-            is_indexed="1"
+            is_indexed="0"
         )
         db.add(doc)
         db.commit()
         db.refresh(doc)
         
-        # 6. 插入向量数据库
+        # 6. 插入向量数据库（成功后再将 is_indexed 置为 "1"）
         document_ids = [doc.id] * len(chunks)
         sources = [chunk["source"] for chunk in chunks]
         metadatas = [chunk["metadata"] for chunk in chunks]
@@ -176,8 +176,9 @@ async def upload_document(
             metadatas=metadatas
         )
         
-        # 7. 更新文档的向量ID
+        # 7. 更新文档的向量ID与索引完成标记
         doc.vector_id = str(vector_ids[0]) if vector_ids else None
+        doc.is_indexed = "1"
         db.commit()
         
         # 8. 事件驱动：从文档中抽取实体并增量更新知识图谱（内部含LLM调用，移入线程池）
@@ -243,12 +244,15 @@ async def download_document(
         else:
             raise HTTPException(status_code=404, detail="文档文件不存在")
         
-        # 返回文件流
+        # 返回文件流（使用 RFC 5987 UTF-8 filename* 避免中文文件名触发 latin-1 编码异常）
+        from urllib.parse import quote
+        encoded_title = quote(doc.title or f"document_{doc.id}")
+        ascii_fallback = f"document_{doc.id}{os.path.splitext(doc.title or '')[1]}"
         return Response(
             content=file_data,
             media_type="application/octet-stream",
             headers={
-                "Content-Disposition": f'attachment; filename="{doc.title}"'
+                "Content-Disposition": f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_title}"
             }
         )
         
@@ -361,6 +365,8 @@ async def query_knowledge_graph(request: GraphQueryRequest):
         else:
             raise HTTPException(status_code=400, detail=f"不支持的操作: {request.operation}")
             
+    except HTTPException:
+        raise
     except Exception as e:
         app_logger.error(f"知识图谱查询失败: {e}")
         raise HTTPException(status_code=500, detail="知识图谱查询失败，请稍后重试")

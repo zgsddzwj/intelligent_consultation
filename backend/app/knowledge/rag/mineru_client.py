@@ -1,6 +1,7 @@
 """MinerU API客户端 - 远程PDF解析服务"""
 import base64
 import asyncio
+import os
 import aiohttp
 import aiofiles
 import zipfile
@@ -112,9 +113,9 @@ class MinerUClient:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         
-        for poll_count in range(max_polls):
-            try:
-                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+            for poll_count in range(max_polls):
+                try:
                     async with session.get(
                         f"{self.api_url}/status/{task_id}",
                         headers=headers
@@ -122,30 +123,32 @@ class MinerUClient:
                         if response.status != 200:
                             error_text = await response.text()
                             raise Exception(f"查询任务状态失败: {response.status} - {error_text}")
-                        
+
                         status_result = await response.json()
                         status = status_result.get("status", "unknown")
-                        
+
                         app_logger.debug(f"任务状态 ({poll_count + 1}/{max_polls}): {status}")
-                        
+
                         if status == "completed":
                             app_logger.info(f"任务完成: {task_id}")
                             return status_result
                         elif status == "failed":
                             error_msg = status_result.get("error", "未知错误")
-                            raise Exception(f"任务失败: {error_msg}")
+                            raise RuntimeError(f"任务失败: {error_msg}")
                         elif status == "processing":
-                            # 继续轮询
                             await asyncio.sleep(poll_interval)
                         else:
                             app_logger.warning(f"未知状态: {status}")
                             await asyncio.sleep(poll_interval)
-            
-            except Exception as e:
-                if poll_count == max_polls - 1:
+
+                except RuntimeError:
+                    # 任务明确失败，立即中止轮询而非重试 max_polls 次
                     raise
-                app_logger.warning(f"轮询失败 (尝试 {poll_count + 1}/{max_polls}): {e}")
-                await asyncio.sleep(poll_interval)
+                except Exception as e:
+                    if poll_count == max_polls - 1:
+                        raise
+                    app_logger.warning(f"轮询失败 (尝试 {poll_count + 1}/{max_polls}): {e}")
+                    await asyncio.sleep(poll_interval)
         
         raise TimeoutError(f"任务超时: {task_id} (超过 {max_polls * poll_interval} 秒)")
     
@@ -228,9 +231,17 @@ class MinerUClient:
             
             extract_dir.mkdir(parents=True, exist_ok=True)
             
-            # 异步解压
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(extract_dir)
+            # 在线程池中安全解压并防御 Zip Slip 路径遍历
+            def _safe_extract():
+                target_root = extract_dir.resolve()
+                with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                    for member in zip_ref.infolist():
+                        dest_path = (target_root / member.filename).resolve()
+                        if not str(dest_path).startswith(str(target_root) + os.sep) and dest_path != target_root:
+                            raise ValueError(f"检测到非法 ZIP 条目路径: {member.filename}")
+                    zip_ref.extractall(target_root)
+
+            await asyncio.to_thread(_safe_extract)
             
             app_logger.info(f"解压完成: {extract_dir}")
             return extract_dir

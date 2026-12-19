@@ -18,8 +18,15 @@ class RAGTool:
         self.name = "rag_search"
         self.description = "检索医疗文献和文档，获取相关医疗信息"
         self.use_advanced = use_advanced
-        self.hybrid_search = HybridSearch(use_advanced=use_advanced)
+        # 延迟按需初始化传统 HybridSearch，避免启动时重复构建双份 MultiRetrieval/BM25/Embedder/KG 实例
+        self._hybrid_search: Optional[HybridSearch] = None if use_advanced else HybridSearch(use_advanced=False)
         self.advanced_rag = AdvancedRAG() if use_advanced else None
+
+    @property
+    def hybrid_search(self) -> HybridSearch:
+        if self._hybrid_search is None:
+            self._hybrid_search = HybridSearch(use_advanced=False)
+        return self._hybrid_search
     
     def execute(self, query: str, top_k: int = 5, use_advanced: Optional[bool] = None) -> Dict[str, Any]:
         """

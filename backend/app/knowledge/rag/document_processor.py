@@ -21,7 +21,8 @@ class DocumentProcessor:
         self.chunk_overlap = chunk_overlap
         self.enable_image_processing = enable_image_processing
         self.use_structure_aware_chunking = use_structure_aware_chunking
-        self.image_processor = ImageProcessor() if enable_image_processing else None
+        # ImageProcessor 由 PDFParser 内部按需创建，避免在此重复加载 PaddleOCR
+        self.image_processor = None
         # 初始化PDF解析器（支持MinerU和pdfplumber）
         try:
             self.pdf_parser = PDFParserFactory.create_parser_with_fallback()
@@ -64,6 +65,7 @@ class DocumentProcessor:
             
             return {
                 "text": text,
+                "markdown": parser_result.get("markdown", ""),
                 "image_texts": image_texts,
                 "has_images": len(images) > 0 or parser_result.get("has_images", False),
                 "tables": parser_result.get("tables", []),

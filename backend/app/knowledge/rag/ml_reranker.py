@@ -169,12 +169,12 @@ class MLReranker:
             
             # 更新文档分数
             for i, doc in enumerate(documents):
-                doc["dtree_score"] = float(scores[i])
-                if "ml_score" not in doc:
-                    doc["ml_score"] = float(scores[i])
+                dtree_score = float(scores[i])
+                doc["dtree_score"] = dtree_score
+                if "svm_score" in doc:
+                    doc["ml_score"] = (float(doc["svm_score"]) + dtree_score) / 2.0
                 else:
-                    # 融合SVM和决策树分数
-                    doc["ml_score"] = (doc.get("svm_score", 0.0) + float(scores[i])) / 2.0
+                    doc["ml_score"] = dtree_score
             
             # 按决策树分数排序
             documents.sort(key=lambda x: x.get("dtree_score", 0.0), reverse=True)

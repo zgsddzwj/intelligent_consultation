@@ -109,10 +109,14 @@ class AdvancedRAG:
             app_logger.warning("未检索到文档，返回空结果")
             return result
         
-        # 4. 相关性评分
+        # 4. 相关性评分（使用 RelevanceScorer.score_and_sort，修复原不存在的 score_batch 调用）
         if self.relevance_scorer:
             try:
-                documents = self.relevance_scorer.score_batch(query, documents)
+                entities = (query_analysis or {}).get("entities", {})
+                question_type = (query_analysis or {}).get("question_type", "general")
+                documents = self.relevance_scorer.score_and_sort(
+                    documents, query, entities=entities, question_type=question_type
+                )
                 result["stats"]["relevance_scoring"] = "completed"
                 app_logger.info("相关性评分完成")
             except Exception as e:

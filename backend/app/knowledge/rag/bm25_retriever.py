@@ -8,6 +8,12 @@ import jieba.analyse
 from app.utils.logger import app_logger
 from app.services.milvus_service import get_milvus_service
 
+_CHINESE_STOPWORDS = frozenset({
+    '的', '了', '在', '是', '我', '有', '和', '就', '不', '人', '都', '一', '一个',
+    '上', '也', '很', '到', '说', '要', '去', '你', '会', '着', '没有', '看', '好',
+    '自己', '这',
+})
+
 
 class BM25Retriever:
     """BM25检索器 - 基于关键词匹配的检索
@@ -63,18 +69,14 @@ class BM25Retriever:
     
     def _tokenize(self, text: str) -> List[str]:
         """中文分词"""
-        # 使用jieba进行分词
         words = jieba.cut(text)
-        # 过滤停用词和标点
-        stopwords = {'的', '了', '在', '是', '我', '有', '和', '就', '不', '人', '都', '一', '一个', '上', '也', '很', '到', '说', '要', '去', '你', '会', '着', '没有', '看', '好', '自己', '这'}
-        tokens = [w.strip() for w in words if w.strip() and w.strip() not in stopwords and len(w.strip()) > 1]
-        return tokens
+        return [w.strip() for w in words if w.strip() and w.strip() not in _CHINESE_STOPWORDS and len(w.strip()) > 1]
     
     def build_index(self, documents: List[str], metadata: List[Dict[str, Any]] = None):
         """构建BM25索引"""
         try:
             self.documents = documents
-            self.doc_metadata = metadata or [{}] * len(documents)
+            self.doc_metadata = metadata if metadata is not None else [{} for _ in documents]
             
             # 分词
             tokenized_docs = [self._tokenize(doc) for doc in documents]
