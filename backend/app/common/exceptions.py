@@ -37,7 +37,8 @@ class BaseAppException(Exception):
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典格式，用于API响应"""
         import time
-        import uuid
+        from app.common.tracing import get_request_id
+
         return {
             "success": False,
             "error": {
@@ -45,7 +46,7 @@ class BaseAppException(Exception):
                 "message": self.message,
                 "details": self.details,
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "request_id": str(uuid.uuid4())[:8]
+                "request_id": get_request_id(),
             },
             "http_status": self.http_status
         }

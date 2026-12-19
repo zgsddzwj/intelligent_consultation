@@ -68,7 +68,7 @@ INDEX_DEFINITIONS: List[Tuple[str, str, str]] = [
 ]
 
 
-def create_indexes() -> Dict[str, any]:
+def create_indexes() -> Dict[str, Any]:
     """创建所有数据库索引
     
     按顺序执行所有预定义的索引创建SQL，
@@ -105,6 +105,11 @@ def create_indexes() -> Dict[str, any]:
                     app_logger.debug(f"索引创建成功: {index_name} ({table_name})")
                     
                 except Exception as e:
+                    # PostgreSQL 下单条 DDL 失败会使事务进入 InFailedSqlTransaction 状态，必须回滚
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
                     result["failed_count"] += 1
                     result["details"].append({
                         "index": index_name,

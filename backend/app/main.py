@@ -110,48 +110,14 @@ class DependencyChecker:
         return results
 
 
-# ===== 注册依赖检查器 =====
-
-async def _check_postgresql():
-    from app.database.session import engine
-    from sqlalchemy import text
-
-    def _ping():
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        return {"status": "healthy"}
-
-    return await asyncio.to_thread(_ping)
-
-
-async def _check_redis():
-    from app.services.redis_service import redis_service
-    # 同步网络IO移入线程池，避免阻塞事件循环
-    return await asyncio.to_thread(redis_service.health_check)
-
-
-async def _check_neo4j():
-    from app.knowledge.graph.neo4j_client import get_neo4j_client
-
-    def _ping():
-        client = get_neo4j_client()
-        health = client.health_check()
-        return health if isinstance(health, dict) else {"status": "healthy" if health else "unhealthy"}
-
-    return await asyncio.to_thread(_ping)
-
-
-async def _check_milvus():
-    from app.services.milvus_service import get_milvus_service
-    milvus = get_milvus_service()
-    return await asyncio.to_thread(milvus.health_check)
-
-
-async def _check_llm():
-    """轻量级LLM健康检查（仅验证配置，不实际调用）"""
-    if settings.LLM_PROVIDER == "siliconflow" and settings.SILICONFLOW_API_KEY:
-        return {"status": "healthy", "provider": "siliconflow", "model": settings.SILICONFLOW_MODEL}
-    return {"status": "unhealthy", "error": "LLM未配置"}
+# ===== 注册依赖检查器（统一复用 infrastructure.health_probes）=====
+from app.infrastructure.health_probes import (
+    probe_llm as _check_llm,
+    probe_milvus as _check_milvus,
+    probe_neo4j as _check_neo4j,
+    probe_postgresql as _check_postgresql,
+    probe_redis as _check_redis,
+)
 
 
 DependencyChecker.register("postgresql", _check_postgresql, required=True, timeout=5.0)

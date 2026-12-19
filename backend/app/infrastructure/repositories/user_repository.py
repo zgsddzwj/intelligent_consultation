@@ -27,11 +27,4 @@ class UserRepository(BaseRepository[User]):
             return self.db.execute(stmt).scalar_one_or_none()
         except Exception as e:
             self._handle_error("根据用户名查询用户失败", e)
-    
-    def _handle_error(self, message: str, error: Exception):
-        """处理错误"""
-        from app.utils.logger import app_logger
-        from app.common.exceptions import DatabaseException, ErrorCode
-        app_logger.error(f"{message}: {error}")
-        raise DatabaseException(f"{message}: {str(error)}", error_code=ErrorCode.DATABASE_ERROR)
 

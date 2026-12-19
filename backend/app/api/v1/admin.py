@@ -349,7 +349,14 @@ def get_system_metrics(db: Session = Depends(get_db)):
     # 告警状态
     alerts = performance_monitor.get_alerting_metrics()
 
-    # 组件状态（轻量级检查）
+    # 组件状态（复用统一探针）
+    from app.infrastructure.health_probes import (
+        probe_llm_sync,
+        probe_milvus_sync,
+        probe_neo4j_sync,
+        probe_redis_sync,
+    )
+
     components = {}
 
     # PostgreSQL
@@ -361,7 +368,7 @@ def get_system_metrics(db: Session = Depends(get_db)):
 
     # Redis
     try:
-        redis_info = redis_service.health_check()
+        redis_info = probe_redis_sync()
         components["redis"] = {
             "status": redis_info.get("status", "unknown"),
             "connected_clients": redis_info.get("connected_clients"),
@@ -371,8 +378,7 @@ def get_system_metrics(db: Session = Depends(get_db)):
 
     # Neo4j
     try:
-        neo4j = get_neo4j_client()
-        neo4j_health = neo4j.health_check()
+        neo4j_health = probe_neo4j_sync()
         components["neo4j"] = {
             "status": neo4j_health.get("status", "unknown"),
             "connected": neo4j_health.get("connected", False),
@@ -382,8 +388,7 @@ def get_system_metrics(db: Session = Depends(get_db)):
 
     # Milvus
     try:
-        milvus = get_milvus_service()
-        milvus_health = milvus.health_check()
+        milvus_health = probe_milvus_sync()
         components["milvus"] = {
             "status": milvus_health.get("status", "unknown"),
         }
@@ -391,10 +396,8 @@ def get_system_metrics(db: Session = Depends(get_db)):
         components["milvus"] = {"status": "unhealthy", "error": str(e)[:100]}
 
     # LLM
-    if settings.LLM_PROVIDER == "siliconflow" and settings.SILICONFLOW_API_KEY:
-        components["llm"] = {"status": "healthy", "provider": "siliconflow"}
-    else:
-        components["llm"] = {"status": "unhealthy", "error": "未配置"}
+    llm_info = probe_llm_sync()
+    components["llm"] = llm_info
 
     return SystemMetricsResponse(
         uptime_seconds=int(time.time() - _STARTUP_TIME),

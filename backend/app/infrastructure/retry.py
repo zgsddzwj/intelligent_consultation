@@ -99,10 +99,11 @@ class CircuitBreaker:
         
         if self._state == CircuitState.OPEN:
             # 检查是否可以进入半开状态
-            if (self._last_failure_time and 
+            if (self._last_failure_time and
                 time.time() - self._last_failure_time > self.recovery_timeout):
                 self._state = CircuitState.HALF_OPEN
-                self._half_open_calls = 0
+                # 当前探测请求已占用 1 个半开配额，避免并发放行 2 个探测请求
+                self._half_open_calls = 1
                 app_logger.info(f"断路器 [{self.name}] 进入半开状态，尝试恢复")
                 return True
             return False
@@ -199,11 +200,19 @@ class CircuitBreaker:
             app_logger.info(f"断路器 [{self.name}] 已手动重置 ({old_state.value} -> closed)")
 
 
-class CircuitOpenException(Exception):
+from app.common.exceptions import BaseAppException, ErrorCode
+
+
+class CircuitOpenException(BaseAppException):
     """断路器打开时抛出的异常"""
-    
+
     def __init__(self, message: str, service_name: str = "", state: str = "open"):
-        super().__init__(message)
+        super().__init__(
+            message=message,
+            error_code=ErrorCode.INTERNAL_ERROR,
+            details={"service_name": service_name, "state": state},
+            http_status=503,
+        )
         self.service_name = service_name
         self.state = state
 
@@ -320,17 +329,21 @@ def get_circuit_breaker(
 
 
 def reset_circuit_breaker(service_name: str):
-    """重置指定断路器的状态"""
-    cb = get_circuit_breaker(service_name)
-    cb.reset()
+    """重置指定断路器的状态（不存在时忽略，不创建新实例）"""
+    with _circuit_breakers_lock:
+        cb = _circuit_breakers.get(service_name)
+    if cb is not None:
+        cb.reset()
 
 
 def get_all_circuit_breaker_stats() -> Dict[str, dict]:
     """获取所有断路器的统计信息（用于监控端点）"""
+    with _circuit_breakers_lock:
+        breakers = list(_circuit_breakers.items())
     stats = {}
-    for name, cb in _circuit_breakers.items():
+    for name, cb in breakers:
         try:
             stats[name] = cb.get_stats()
-        except Exception:
-            pass
+        except Exception as e:
+            app_logger.debug(f"获取断路器 [{name}] 统计失败: {e}")
     return stats

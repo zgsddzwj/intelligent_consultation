@@ -1,5 +1,5 @@
 """Repository基类"""
-from typing import Generic, TypeVar, Type, Optional, List, Dict, Any
+from typing import Generic, TypeVar, Type, Optional, List, Dict, Any, NoReturn
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select, func, exists as sa_exists
@@ -24,14 +24,18 @@ class BaseRepository(Generic[ModelType]):
         self.model = model
         self.db = db
     
+    def _handle_error(self, message: str, error: Exception) -> NoReturn:
+        """统一记录原始数据库异常，对外隐藏底层SQL细节"""
+        app_logger.error(f"{message}: {error}")
+        raise DatabaseException(message, error_code=ErrorCode.DATABASE_ERROR)
+
     def get(self, id: Any) -> Optional[ModelType]:
         """根据ID获取单个记录"""
         try:
             stmt = select(self.model).where(self.model.id == id)
             return self.db.execute(stmt).scalar_one_or_none()
         except SQLAlchemyError as e:
-            app_logger.error(f"查询失败: {e}")
-            raise DatabaseException(f"查询失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("查询失败", e)
     
     def get_by_id_or_raise(self, id: Any) -> ModelType:
         """根据ID获取记录，不存在则抛出异常"""
@@ -77,8 +81,7 @@ class BaseRepository(Generic[ModelType]):
             result = self.db.execute(stmt)
             return list(result.scalars().all())
         except SQLAlchemyError as e:
-            app_logger.error(f"查询失败: {e}")
-            raise DatabaseException(f"查询失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("查询失败", e)
     
     def create(self, **kwargs) -> ModelType:
         """创建新记录"""
@@ -88,8 +91,7 @@ class BaseRepository(Generic[ModelType]):
             self.db.flush()  # 获取ID但不提交
             return instance
         except SQLAlchemyError as e:
-            app_logger.error(f"创建失败: {e}")
-            raise DatabaseException(f"创建失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("创建失败", e)
     
     def update(self, id: Any, **kwargs) -> ModelType:
         """更新记录"""
@@ -103,8 +105,7 @@ class BaseRepository(Generic[ModelType]):
         except NotFoundException:
             raise
         except SQLAlchemyError as e:
-            app_logger.error(f"更新失败: {e}")
-            raise DatabaseException(f"更新失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("更新失败", e)
     
     def delete(self, id: Any) -> bool:
         """删除记录"""
@@ -116,8 +117,7 @@ class BaseRepository(Generic[ModelType]):
         except NotFoundException:
             raise
         except SQLAlchemyError as e:
-            app_logger.error(f"删除失败: {e}")
-            raise DatabaseException(f"删除失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("删除失败", e)
     
     def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         """统计记录数"""
@@ -129,8 +129,7 @@ class BaseRepository(Generic[ModelType]):
                         stmt = stmt.where(getattr(self.model, key) == value)
             return self.db.execute(stmt).scalar() or 0
         except SQLAlchemyError as e:
-            app_logger.error(f"统计失败: {e}")
-            raise DatabaseException(f"统计失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("统计失败", e)
     
     def exists(self, id: Any) -> bool:
         """检查记录是否存在（使用SELECT EXISTS，避免加载整行到内存）"""
@@ -138,6 +137,5 @@ class BaseRepository(Generic[ModelType]):
             stmt = select(sa_exists().where(self.model.id == id))
             return bool(self.db.execute(stmt).scalar())
         except SQLAlchemyError as e:
-            app_logger.error(f"检查失败: {e}")
-            raise DatabaseException(f"检查失败: {str(e)}", error_code=ErrorCode.DATABASE_ERROR)
+            self._handle_error("检查失败", e)
 

@@ -60,9 +60,24 @@ async def app_exception_handler(request: Request, exc: BaseAppException) -> JSON
     )
 
 
+def _sanitize_validation_errors(errors) -> list:
+    """将 Pydantic v2 validation errors 中的不可序列化对象（如 ctx.error Exception）转为字符串"""
+    sanitized = []
+    for err in errors:
+        item = {k: v for k, v in err.items() if k != "ctx"}
+        ctx = err.get("ctx")
+        if isinstance(ctx, dict):
+            item["ctx"] = {
+                k: str(v) if isinstance(v, Exception) else v
+                for k, v in ctx.items()
+            }
+        sanitized.append(item)
+    return sanitized
+
+
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """请求验证异常处理器"""
-    errors = exc.errors()
+    errors = _sanitize_validation_errors(exc.errors())
     # 简化错误信息，便于前端展示
     simplified_errors = []
     for err in errors:

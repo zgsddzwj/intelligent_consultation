@@ -6,12 +6,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from contextlib import contextmanager
 from app.database.session import SessionLocal
 from app.utils.logger import app_logger
-from app.common.exceptions import DatabaseException
+from app.common.exceptions import DatabaseException, ErrorCode
 
 
 def _resolve_db(db_param: str, args: tuple, kwargs: dict) -> Tuple[Session, bool]:
     """从函数参数中解析数据库会话，返回 (db, should_close)"""
-    db = kwargs.get(db_param) or (args[0] if args and hasattr(args[0], db_param) else None)
+    db = kwargs.get(db_param)
+    if db is None and args and hasattr(args[0], db_param):
+        db = getattr(args[0], db_param)
     if db is None:
         db = SessionLocal()
         kwargs[db_param] = db
@@ -56,7 +58,7 @@ def transaction_context(db: Session = None):
     except SQLAlchemyError as e:
         db.rollback()
         app_logger.error(f"事务回滚: {e}")
-        raise DatabaseException(f"数据库操作失败: {str(e)}", error_code="4002")
+        raise DatabaseException("数据库操作失败，请稍后重试", error_code=ErrorCode.DATABASE_ERROR)
     except Exception as e:
         db.rollback()
         app_logger.error(f"事务回滚（未知错误）: {e}")
@@ -93,7 +95,7 @@ def transactional(db_param: str = "db", read_only: bool = False):
                 return result
             except SQLAlchemyError as e:
                 _rollback_transaction(db, read_only, func.__name__, e)
-                raise DatabaseException(f"数据库操作失败: {str(e)}", error_code="4002")
+                raise DatabaseException("数据库操作失败，请稍后重试", error_code=ErrorCode.DATABASE_ERROR)
             except Exception as e:
                 _rollback_transaction(db, read_only, func.__name__, e)
                 raise
@@ -110,7 +112,7 @@ def transactional(db_param: str = "db", read_only: bool = False):
                 return result
             except SQLAlchemyError as e:
                 _rollback_transaction(db, read_only, func.__name__, e)
-                raise DatabaseException(f"数据库操作失败: {str(e)}", error_code="4002")
+                raise DatabaseException("数据库操作失败，请稍后重试", error_code=ErrorCode.DATABASE_ERROR)
             except Exception as e:
                 _rollback_transaction(db, read_only, func.__name__, e)
                 raise

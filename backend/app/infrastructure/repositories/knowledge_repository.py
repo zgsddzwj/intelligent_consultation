@@ -27,11 +27,4 @@ class KnowledgeRepository(BaseRepository[KnowledgeDocument]):
             return list(self.db.execute(stmt).scalars().all())
         except Exception as e:
             self._handle_error("根据标题搜索文档失败", e)
-    
-    def _handle_error(self, message: str, error: Exception):
-        """处理错误"""
-        from app.utils.logger import app_logger
-        from app.common.exceptions import DatabaseException, ErrorCode
-        app_logger.error(f"{message}: {error}")
-        raise DatabaseException(f"{message}: {str(error)}", error_code=ErrorCode.DATABASE_ERROR)
 

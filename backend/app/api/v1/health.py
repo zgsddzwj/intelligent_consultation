@@ -106,29 +106,19 @@ _health_checker = HealthChecker()
 
 
 async def _check_database():
-    """数据库健康检查（同步IO放入线程池，避免阻塞事件循环）"""
-    from app.database.session import engine
-    db_start = time.time()
-
-    def _probe():
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-
-    await asyncio.to_thread(_probe)
-    return {
-        "status": "healthy",
-        "response_time_ms": round((time.time() - db_start) * 1000, 2),
-    }
+    """数据库健康检查（复用统一探针）"""
+    from app.infrastructure.health_probes import probe_postgresql
+    return await probe_postgresql()
 
 
 async def _check_redis():
-    """Redis健康检查（同步IO放入线程池）"""
-    redis_start = time.time()
-    info = await asyncio.to_thread(redis_service.health_check)
+    """Redis健康检查（复用统一探针）"""
+    from app.infrastructure.health_probes import probe_redis
+    info = await probe_redis()
     if info.get("status") == "healthy":
         return {
             "status": "healthy",
-            "response_time_ms": round((time.time() - redis_start) * 1000, 2),
+            "response_time_ms": info.get("response_time_ms"),
             "version": info.get("version"),
             "connected_clients": info.get("connected_clients"),
         }
@@ -136,18 +126,13 @@ async def _check_redis():
 
 
 async def _check_milvus():
-    """Milvus健康检查（同步IO放入线程池）"""
-    milvus_start = time.time()
-
-    def _probe():
-        milvus = get_milvus_service()
-        return milvus.health_check()
-
-    info = await asyncio.to_thread(_probe)
+    """Milvus健康检查（复用统一探针）"""
+    from app.infrastructure.health_probes import probe_milvus
+    info = await probe_milvus()
     if info.get("status") == "healthy":
         return {
             "status": "healthy",
-            "response_time_ms": round((time.time() - milvus_start) * 1000, 2),
+            "response_time_ms": info.get("response_time_ms"),
             "entity_count": info.get("entity_count"),
             "dimension": info.get("dimension"),
         }
@@ -155,28 +140,22 @@ async def _check_milvus():
 
 
 async def _check_neo4j():
-    """Neo4j健康检查（同步IO放入线程池）"""
-    neo4j_start = time.time()
-
-    def _probe():
-        neo4j = get_neo4j_client()
-        return neo4j.health_check()
-
-    info = await asyncio.to_thread(_probe)
+    """Neo4j健康检查（复用统一探针）"""
+    from app.infrastructure.health_probes import probe_neo4j
+    info = await probe_neo4j()
     if info.get("status") == "healthy":
         return {
             "status": "healthy",
-            "response_time_ms": round((time.time() - neo4j_start) * 1000, 2),
-            **{k: v for k, v in info.items() if k != "status"},
+            "response_time_ms": info.get("response_time_ms"),
+            **{k: v for k, v in info.items() if k not in ("status", "response_time_ms")},
         }
     raise Exception(info.get("error", info.get("reason", "Neo4j 不可用")))
 
 
 async def _check_llm():
-    """LLM服务健康检查（轻量级，仅验证配置）"""
-    if settings.LLM_PROVIDER == "siliconflow" and settings.SILICONFLOW_API_KEY:
-        return {"status": "healthy", "provider": "siliconflow", "model": settings.SILICONFLOW_MODEL}
-    return {"status": "unhealthy", "error": "LLM未配置"}
+    """LLM服务健康检查（复用统一探针，支持 HIGRESS_ENABLED）"""
+    from app.infrastructure.health_probes import probe_llm
+    return await probe_llm()
 
 
 # 注册检查项
@@ -281,24 +260,31 @@ async def readiness_probe():
     """
     K8s Readiness Probe 专用端点
 
-    仅检查核心服务，确保Pod可以接收流量。
+    仅检查核心服务，确保Pod可以接收流量（不就绪时返回 503）。
     """
-    def _probe_database():
-        from app.database.session import engine
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
+    from fastapi.responses import JSONResponse
+    from app.infrastructure.health_probes import probe_postgresql, probe_redis
 
     try:
-        await asyncio.to_thread(_probe_database)
+        await probe_postgresql()
     except Exception:
-        return {"status": "not ready", "reason": "database unavailable"}
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "not ready", "reason": "database unavailable"},
+        )
 
     try:
-        info = await asyncio.to_thread(redis_service.health_check)
+        info = await probe_redis()
         if info.get("status") != "healthy":
-            return {"status": "not ready", "reason": "redis unavailable"}
+            return JSONResponse(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                content={"status": "not ready", "reason": "redis unavailable"},
+            )
     except Exception:
-        return {"status": "not ready", "reason": "redis unavailable"}
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "not ready", "reason": "redis unavailable"},
+        )
 
     return {"status": "ready"}
 
