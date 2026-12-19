@@ -233,16 +233,13 @@ class AgentOrchestrator:
                     state["context"]["classification_method"] = "ml"
 
                     if langfuse_service.enabled and span:
-                        try:
-                            span.end(metadata={
-                                "intent": ml_intent,
-                                "agent_type": agent_type,
-                                "confidence": confidence,
-                                "method": "ml",
-                                "execution_time": time.time() - start_time
-                            })
-                        except Exception as e:
-                            app_logger.debug(f"Langfuse span上报失败: {e}")
+                        langfuse_service.end_span(span, metadata={
+                            "intent": ml_intent,
+                            "agent_type": agent_type,
+                            "confidence": confidence,
+                            "method": "ml",
+                            "execution_time": time.time() - start_time
+                        })
 
                     return state
                 except Exception as e:
@@ -267,16 +264,13 @@ class AgentOrchestrator:
         state["context"]["classification_method"] = "rule"
 
         if langfuse_service.enabled and span:
-            try:
-                span.end(metadata={
-                    "intent": intent,
-                    "agent_type": intent,
-                    "confidence": 0.7,
-                    "method": "rule",
-                    "execution_time": time.time() - start_time
-                })
-            except Exception as e:
-                app_logger.debug(f"Langfuse span上报失败: {e}")
+            langfuse_service.end_span(span, metadata={
+                "intent": intent,
+                "agent_type": intent,
+                "confidence": 0.7,
+                "method": "rule",
+                "execution_time": time.time() - start_time
+            })
 
         return state
 
@@ -321,28 +315,22 @@ class AgentOrchestrator:
             orchestrator_metrics.record_agent_time("doctor", duration)
 
             if langfuse_service.enabled and span:
-                try:
-                    span.end(metadata={
-                        "consultation_type": consultation_type,
-                        "execution_time": duration,
-                        "tools_used": result.get("tools_used", [])
-                    })
-                except Exception as e:
-                    app_logger.debug(f"Langfuse span上报失败: {e}")
+                langfuse_service.end_span(span, metadata={
+                    "consultation_type": consultation_type,
+                    "execution_time": duration,
+                    "tools_used": result.get("tools_used", [])
+                })
 
             return state
         except Exception as e:
             duration = time.time() - start_time
             orchestrator_metrics.record_agent_time("doctor", duration)
             if langfuse_service.enabled and span:
-                try:
-                    span.end(metadata={
-                        "error": True,
-                        "error_message": str(e),
-                        "execution_time": duration
-                    })
-                except Exception as span_err:
-                    app_logger.debug(f"Langfuse span上报失败: {span_err}")
+                langfuse_service.end_span(span, metadata={
+                    "error": True,
+                    "error_message": str(e),
+                    "execution_time": duration
+                })
             raise
 
     def _route_to_health_manager(self, state: AgentState) -> AgentState:

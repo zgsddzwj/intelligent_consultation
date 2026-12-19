@@ -22,11 +22,12 @@ LOGIN_LOCKOUT_SECONDS = 300  # 锁定时长（5分钟）
 LOGIN_ATTEMPT_WINDOW = 300  # 失败计数窗口（5分钟）
 
 
+from app.common.request_utils import get_client_ip
+
+
 def _get_client_ip(request: Request) -> str:
-    """取直连客户端IP（不用X-Forwarded-For：该头可被伪造，锁定键会被绕过）"""
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    """获取客户端真实IP（仅当直连方为内网反代时信任 X-Real-IP）"""
+    return get_client_ip(request)
 
 
 def _get_login_attempt_key(username: str, ip: str) -> str:
@@ -145,12 +146,18 @@ async def register_user(
     hashed_password = await asyncio.to_thread(get_password_hash, user.password)
     role = UserRole.PATIENT
     
-    new_user = user_repo.create(
-        username=user.username,
-        email=user.email,
-        hashed_password=hashed_password,
-        role=role
-    )
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        new_user = user_repo.create(
+            username=user.username,
+            email=user.email,
+            hashed_password=hashed_password,
+            role=role
+        )
+    except IntegrityError:
+        db.rollback()
+        raise ValidationException("用户名或邮箱已存在", error_code=ErrorCode.VALIDATION_ERROR)
     
     return UserResponse(
         id=new_user.id,

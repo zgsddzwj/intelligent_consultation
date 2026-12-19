@@ -160,6 +160,20 @@ class LLMConnectionPool:
             return (sync_client, async_client)
         return None
 
+    def close(self):
+        """释放连接池中的所有底层 HTTP 客户端"""
+        with self._pool_lock:
+            for provider, clients in list(self._clients.items()):
+                if not clients:
+                    continue
+                sync_client, _async_client = clients
+                try:
+                    if hasattr(sync_client, "close"):
+                        sync_client.close()
+                except Exception as e:
+                    app_logger.debug(f"关闭 LLM 同步客户端失败 ({provider}): {e}")
+            self._clients.clear()
+
 
 
 class LLMService:
@@ -180,22 +194,35 @@ class LLMService:
         self.prompt_version = settings.PROMPT_VERSION
         self.connection_pool = LLMConnectionPool()
         self._primary_cooldown_until = 0.0  # 主Provider熔断窗口截止时间
+        self._provider_lock = threading.Lock()
+        self._provider_configs: Dict[str, Dict[str, Any]] = {}
 
-        self._init_provider(self.primary_provider)
-        if self.fallback_provider:
-            self._init_provider(self.fallback_provider)
+        primary_cfg = self._init_provider(self.primary_provider, set_primary=True)
+        self._provider_configs[self.primary_provider] = primary_cfg
+        if self.fallback_provider and self.fallback_provider != self.primary_provider:
+            self._provider_configs[self.fallback_provider] = self._init_provider(
+                self.fallback_provider, set_primary=False
+            )
 
         app_logger.info(f"LLM服务初始化完成，主Provider: {self.primary_provider}, 降级Provider: {self.fallback_provider}")
 
-    def _init_provider(self, provider: str):
+    def _init_provider(self, provider: str, set_primary: bool = True) -> Dict[str, Any]:
         if provider == "siliconflow":
-            self.model = settings.SILICONFLOW_MODEL
-            self.api_key = settings.SILICONFLOW_API_KEY
-            self.base_url = settings.SILICONFLOW_BASE_URL
             clients = self.connection_pool.get_client("siliconflow")
-            # clients 是 (sync_client, async_client) 元组
-            self.client = clients[0] if clients else None
-            self.async_client = clients[1] if clients else None
+            cfg = {
+                "model": settings.SILICONFLOW_MODEL,
+                "api_key": settings.SILICONFLOW_API_KEY,
+                "base_url": settings.SILICONFLOW_BASE_URL,
+                "client": clients[0] if clients else None,
+                "async_client": clients[1] if clients else None,
+            }
+            if set_primary:
+                self.model = cfg["model"]
+                self.api_key = cfg["api_key"]
+                self.base_url = cfg["base_url"]
+                self.client = cfg["client"]
+                self.async_client = cfg["async_client"]
+            return cfg
         else:
             raise LLMServiceException(
                 f"不支持的LLM Provider: {provider}，当前仅支持 siliconflow",
@@ -206,17 +233,18 @@ class LLMService:
     _PROVIDER_COOLDOWN_SECONDS = 60.0
 
     def _mark_primary_failure(self):
-        self._primary_cooldown_until = time.time() + self._PROVIDER_COOLDOWN_SECONDS
+        with self._provider_lock:
+            self._primary_cooldown_until = time.time() + self._PROVIDER_COOLDOWN_SECONDS
         llm_metrics.record_provider_switch()
 
     def _active_provider(self) -> str:
         """当前应使用的Provider：主Provider处于熔断窗口时使用降级Provider"""
-        if (
-            self.fallback_provider
-            and time.time() < self._primary_cooldown_until
-        ):
-            return self.fallback_provider
-        return self.primary_provider
+        with self._provider_lock:
+            in_cooldown = (
+                self.fallback_provider
+                and time.time() < self._primary_cooldown_until
+            )
+        return self.fallback_provider if in_cooldown else self.primary_provider
 
     def _call_provider_on(self, provider: str, messages: List[Dict],
                           temperature: float, max_tokens: int, **kwargs) -> str:
@@ -287,7 +315,7 @@ class LLMService:
             app_logger.debug(f"提取流式内容失败 ({provider}): {e}")
         return None
 
-    @retry(max_attempts=3, delay=1.0, backoff=2.0, exceptions=(Exception,))
+    @retry(max_attempts=2, delay=1.0, backoff=2.0, exceptions=(ConnectionError, TimeoutError, OSError))
     def generate(self, prompt: str, system_prompt: str = None,
                  temperature: float = None, max_tokens: int = None,
                  trace_id: Optional[str] = None,
@@ -513,6 +541,8 @@ class LLMService:
                 latency = time.time() - start_time
                 first_token_latency = first_token_time - start_time if first_token_time else latency
 
+                input_tokens = int(_estimate_tokens(f"{system_prompt or ''}\n{prompt}"))
+                output_tokens = int(_estimate_tokens(full_output))
                 langfuse_service.generation(
                     name="llm.stream_generate",
                     model=self.model,
@@ -520,9 +550,9 @@ class LLMService:
                     input={"prompt": prompt, "system_prompt": system_prompt},
                     output=full_output,
                     usage={
-                        "input": int(_estimate_tokens(prompt)),
-                        "output": int(_estimate_tokens(full_output)),
-                        "total": int(_estimate_tokens(prompt)) + int(_estimate_tokens(full_output))
+                        "input": input_tokens,
+                        "output": output_tokens,
+                        "total": input_tokens + output_tokens
                     },
                     trace_id=trace_id,
                     metadata={
@@ -547,7 +577,7 @@ class LLMService:
                 )
             raise
 
-    @retry(max_attempts=3, delay=1.0, backoff=2.0, exceptions=(Exception,))
+    @retry(max_attempts=2, delay=1.0, backoff=2.0, exceptions=(ConnectionError, TimeoutError, OSError))
     def chat(self, messages: List[Dict[str, str]],
              temperature: float = None, max_tokens: int = None,
              trace_id: Optional[str] = None,

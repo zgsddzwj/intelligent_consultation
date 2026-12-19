@@ -61,9 +61,9 @@ def get_langfuse_client() -> Optional[Langfuse]:
                     public_key=settings.LANGFUSE_PUBLIC_KEY,
                     secret_key=settings.LANGFUSE_SECRET_KEY,
                     host=settings.LANGFUSE_HOST,
-                    # 批处理优化
+                    # 批处理优化（Langfuse v4 flush_interval 单位为秒，SDK 内部会乘以 1000 转为毫秒）
                     flush_at=BATCH_SIZE,
-                    flush_interval=FLUSH_INTERVAL * 1000,  # 毫秒
+                    flush_interval=FLUSH_INTERVAL,
                 )
                 app_logger.info("Langfuse客户端初始化成功 (v4 OTel API)")
             else:
@@ -281,6 +281,21 @@ class LangfuseService:
                 self._record_failure()
                 app_logger.error(f"Langfuse flush失败: {e}")
 
+    def end_span(self, span: Any, metadata: Optional[Dict[str, Any]] = None) -> None:
+        """安全结束 Langfuse v4 span：先 update(metadata=...) 再调用无参 end()。
+
+        Langfuse v4 的 LangfuseSpan.end() 不再接受 metadata 参数。
+        """
+        if not self.enabled or span is None:
+            return
+        try:
+            if metadata and hasattr(span, "update"):
+                span.update(metadata=metadata)
+            if hasattr(span, "end"):
+                span.end()
+        except Exception as e:
+            app_logger.debug(f"Langfuse span上报失败: {e}")
+
     def health_check(self) -> Dict[str, Any]:
         """健康检查"""
         return {
@@ -305,8 +320,15 @@ def trace_llm_call(func: Callable) -> Callable:
         start_time = time.time()
         trace_name = f"{func.__module__}.{func.__name__}"
 
-        # 提取参数
-        prompt = kwargs.get("prompt") or (args[0] if args else "")
+        # 提取参数（兼容普通函数与绑定方法：绑定方法 args[0] 为 self）
+        prompt = kwargs.get("prompt")
+        if prompt is None:
+            if args and isinstance(args[0], str):
+                prompt = args[0]
+            elif len(args) > 1 and isinstance(args[1], str):
+                prompt = args[1]
+            else:
+                prompt = ""
         system_prompt = kwargs.get("system_prompt")
         model = kwargs.get("model") or settings.SILICONFLOW_MODEL
         temperature = kwargs.get("temperature", settings.LLM_DEFAULT_TEMPERATURE)

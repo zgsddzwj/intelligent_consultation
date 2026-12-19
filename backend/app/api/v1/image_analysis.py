@@ -137,13 +137,14 @@ def _parse_diagnosis_json(raw_text: str) -> Dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-@retry(max_attempts=2, delay=1.0, backoff=2.0, exceptions=(Exception,))
-def _call_vision_model(image_base64: str, prompt: str) -> str:
+@retry(max_attempts=2, delay=1.0, backoff=2.0, exceptions=(ConnectionError, TimeoutError, OSError))
+def _call_vision_model(image_base64: str, prompt: str, mime_type: str = "image/jpeg") -> str:
     """
-    调用硅基流动多模态视觉模型进行图片分析（带重试机制）
+    调用硅基流动多模态视觉模型进行图片分析（仅重试瞬时网络错误）
     使用 OpenAI 兼容 API 格式。同步阻塞函数，调用方必须通过 asyncio.to_thread 执行。
     """
     client = _get_vision_client()
+    safe_mime = mime_type if mime_type.startswith("image/") else "image/jpeg"
 
     messages = [
         {
@@ -152,7 +153,7 @@ def _call_vision_model(image_base64: str, prompt: str) -> str:
                 {
                     "type": "image_url",
                     "image_url": {
-                        "url": f"data:image/jpeg;base64,{image_base64}"
+                        "url": f"data:{safe_mime};base64,{image_base64}"
                     }
                 },
                 {
@@ -232,8 +233,8 @@ async def analyze_medical_image(
 
         image_base64 = base64.b64encode(image_content).decode('utf-8')
 
-        # 使用硅基流动视觉模型进行图片分析（同步调用放入线程池，避免阻塞事件循环）
-        analysis_text = await asyncio.to_thread(_call_vision_model, image_base64, prompt)
+        # 使用硅基流动视觉模型进行图片分析（同步调用放入线程池，保留真实 MIME 类型）
+        analysis_text = await asyncio.to_thread(_call_vision_model, image_base64, prompt, content_type)
 
         # 使用LLM进一步提取结构化医疗术语（同步调用放入线程池）
         extraction_prompt = KnowledgePrompts.format_image_terms_classify_prompt(analysis_text)
@@ -439,14 +440,19 @@ async def diagnose_from_image(
         # 构建多模态诊断 Prompt
         diagnosis_prompt = ImagePrompts.format_diagnosis_report_prompt(patient_context)
 
-        # 调用硅基流动视觉模型进行诊断（同步调用放入线程池）
-        raw_result = await asyncio.to_thread(_call_vision_model, image_base64, diagnosis_prompt)
+        # 调用硅基流动视觉模型进行诊断（同步调用放入线程池，保留真实 MIME 类型）
+        raw_result = await asyncio.to_thread(_call_vision_model, image_base64, diagnosis_prompt, content_type)
         parsed = _parse_diagnosis_json(raw_result)
+
+        try:
+            confidence = float(parsed.get("image_type_confidence") or 0.0)
+        except (TypeError, ValueError):
+            confidence = 0.0
 
         # 构建响应
         response = MultimodalDiagnosisResponse(
             image_type=parsed.get("image_type", "other"),
-            image_type_confidence=float(parsed.get("image_type_confidence", 0.0)),
+            image_type_confidence=confidence,
             findings=parsed.get("findings", []),
             summary=parsed.get("summary", raw_result[:500] if raw_result else ""),
             recommendations=parsed.get("recommendations", []),

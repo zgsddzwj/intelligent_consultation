@@ -35,6 +35,13 @@ MAX_BATCH_USER_IDS = 200
 MAX_EXPORT_ROWS = 10000
 
 
+def _is_truthy_flag(value) -> bool:
+    """统一解析数据库中以字符串/布尔存储的标记位（兼容 '1'/'true'/True）。"""
+    if isinstance(value, bool):
+        return value
+    return str(value).lower() in ("1", "true")
+
+
 # ========== 请求/响应模型 ==========
 
 class UserListResponse(BaseModel):
@@ -117,7 +124,10 @@ def get_users(
             role_enum = UserRole(role)
             stmt = stmt.where(User.role == role_enum)
         except ValueError:
-            pass
+            raise ValidationException(
+                f"无效的角色筛选值: {role}，可选值: {[r.value for r in UserRole]}",
+                error_code=ErrorCode.VALIDATION_ERROR,
+            )
 
     if keyword:
         like_pattern = f"%{keyword}%"
@@ -139,7 +149,7 @@ def get_users(
             "email": u.email,
             "role": u.role.value if u.role else "patient",
             "full_name": u.full_name,
-            "is_active": str(u.is_active) in ("1", "true", "True"),
+            "is_active": _is_truthy_flag(u.is_active),
             "created_at": u.created_at.isoformat() if u.created_at else None,
         }
         for u in users
@@ -232,7 +242,7 @@ def get_data_stats(db: Session = Depends(get_db)):
         ).group_by(User.is_active, User.role)
     ).all()
     total_users = sum(c for _, _, c in user_rows)
-    active_users = sum(c for active, _, c in user_rows if str(active) == "1")
+    active_users = sum(c for active, _, c in user_rows if _is_truthy_flag(active))
     doctor_count = sum(c for _, role, c in user_rows if role == UserRole.DOCTOR)
     admin_count = sum(c for _, role, c in user_rows if role == UserRole.ADMIN)
 
@@ -262,7 +272,7 @@ def get_data_stats(db: Session = Depends(get_db)):
         ).group_by(KnowledgeDocument.is_indexed)
     ).all()
     total_docs = sum(c for _, c, _ in doc_rows)
-    indexed_docs = sum(c for idx, c, _ in doc_rows if str(idx) == "1")
+    indexed_docs = sum(c for idx, c, _ in doc_rows if _is_truthy_flag(idx))
     total_file_size = sum(sz or 0 for _, _, sz in doc_rows)
 
     # 数据库大小（PostgreSQL）
@@ -439,7 +449,7 @@ def export_report(
                 "username": u.username,
                 "email": u.email,
                 "role": u.role.value if u.role else "patient",
-                "is_active": str(u.is_active) in ("1", "true", "True"),
+                "is_active": _is_truthy_flag(u.is_active),
                 "created_at": u.created_at.isoformat() if u.created_at else "",
             }
             for (u,) in users
@@ -480,7 +490,7 @@ def export_report(
                 "title": d.title,
                 "source": d.source,
                 "file_type": d.file_type or "",
-                "is_indexed": str(d.is_indexed) in ("1", "true", "True"),
+                "is_indexed": _is_truthy_flag(d.is_indexed),
                 "file_size": d.file_size or 0,
                 "created_at": d.created_at.isoformat() if d.created_at else "",
             }

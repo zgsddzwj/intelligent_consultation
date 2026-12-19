@@ -491,10 +491,6 @@ async def chat_stream(
                         full_answer += item
                         yield f"data: {json.dumps({'content': item, 'type': 'message'})}\n\n"
 
-            except asyncio.TimeoutError:
-                app_logger.warning("流式生成超时")
-                yield f"data: {json.dumps({'type': 'error', 'error': '生成超时，请稍后重试'})}\n\n"
-
             finally:
                 cancel_event.set()
 
@@ -617,6 +613,8 @@ async def get_consultation_history(
             "total_pages": total_pages
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         app_logger.error(f"获取咨询历史失败: {e}")
         raise DatabaseException(

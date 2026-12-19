@@ -253,10 +253,7 @@ class BaseAgent(ABC):
         if not tool:
             error_msg = f"工具 '{tool_name}' 在Agent '{self.name}' 中不存在。可用工具: {[t.name for t in self.tools]}"
             if span:
-                try:
-                    span.end(metadata={"success": False, "error": error_msg})
-                except Exception as e:
-                    app_logger.debug(f"Langfuse span上报失败: {e}")
+                langfuse_service.end_span(span, metadata={"success": False, "error": error_msg})
             raise ValueError(error_msg)
         
         # 带重试的执行
@@ -273,15 +270,12 @@ class BaseAgent(ABC):
                 # 记录成功
                 execution_time = time.time() - start_time
                 if langfuse_service.enabled and span:
-                    try:
-                        span.end(metadata={
-                            "success": True,
-                            "execution_time": execution_time,
-                            "result_size": len(str(result)),
-                            "attempts": attempt + 1
-                        })
-                    except Exception as e:
-                        app_logger.debug(f"Langfuse span上报失败: {e}")
+                    langfuse_service.end_span(span, metadata={
+                        "success": True,
+                        "execution_time": execution_time,
+                        "result_size": len(str(result)),
+                        "attempts": attempt + 1
+                    })
                 
                 app_logger.debug(
                     f"工具执行成功: {tool_name} (尝试 {attempt + 1}/{max_retries + 1}, "
@@ -314,15 +308,12 @@ class BaseAgent(ABC):
         # 所有重试都失败了
         execution_time = time.time() - start_time
         if langfuse_service.enabled and span:
-            try:
-                span.end(metadata={
-                    "success": False,
-                    "error": str(last_error)[:500],
-                    "execution_time": execution_time,
-                    "attempts": max_retries + 1
-                })
-            except Exception as e:
-                app_logger.debug(f"Langfuse span上报失败: {e}")
+            langfuse_service.end_span(span, metadata={
+                "success": False,
+                "error": str(last_error)[:500],
+                "execution_time": execution_time,
+                "attempts": max_retries + 1
+            })
         
         app_logger.error(
             f"工具执行最终失败: {tool_name} (已尝试 {max_retries + 1} 次)"
