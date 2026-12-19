@@ -1,7 +1,9 @@
 """请求追踪和分布式追踪"""
-import uuid
+import asyncio
 import contextvars
+import functools
 import time
+import uuid
 from typing import Optional
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -40,38 +42,20 @@ class TracingMiddleware(BaseHTTPMiddleware):
         # 从请求头获取或生成请求ID（支持上游服务传入，便于链路追踪）
         request_id = request.headers.get("X-Request-ID") or generate_request_id()
 
-        # 设置到上下文
-        set_request_id(request_id)
-        request_start_var.set(time.time())
+        # 设置到上下文（记录 token 以便请求结束时准确复位）
+        req_token = request_id_var.set(request_id)
+        start_token = request_start_var.set(time.time())
 
         # 添加到请求状态
         request.state.request_id = request_id
 
-        # 处理请求
-        response = await call_next(request)
-
-        # 添加请求ID到响应头
-        response.headers["X-Request-ID"] = request_id
-
-        # 记录总耗时
-        start_time = get_request_start_time()
-        if start_time:
-            total_time = time.time() - start_time
-            response.headers["X-Process-Time"] = f"{total_time:.3f}s"
-
-            # 慢请求告警（超过2秒）
-            if total_time > 2.0:
-                app_logger.warning(
-                    f"慢请求告警: {request.method} {request.url.path} 耗时 {total_time:.3f}s",
-                    extra={
-                        "request_id": request_id,
-                        "method": request.method,
-                        "path": request.url.path,
-                        "duration": total_time,
-                    }
-                )
-
-        return response
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            request_id_var.reset(req_token)
+            request_start_var.reset(start_token)
 
 
 class TraceContext:
@@ -98,34 +82,32 @@ class TraceContext:
 def trace_span(name: str):
     """简单的函数级追踪装饰器，记录函数耗时"""
     def decorator(func):
-        async def async_wrapper(*args, **kwargs):
-            start = time.time()
-            try:
-                return await func(*args, **kwargs)
-            finally:
-                duration = time.time() - start
-                req_id = get_request_id()
-                if duration > 0.5:  # 仅记录较慢的调用
-                    app_logger.debug(
-                        f"Trace [{name}] 耗时: {duration:.3f}s",
-                        extra={"span": name, "duration": duration, "request_id": req_id}
-                    )
+        if asyncio.iscoroutinefunction(func):
+            @functools.wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                start = time.time()
+                try:
+                    return await func(*args, **kwargs)
+                finally:
+                    duration = time.time() - start
+                    if duration > 0.5:  # 仅记录较慢的调用
+                        app_logger.debug(
+                            f"Trace [{name}] 耗时: {duration:.3f}s",
+                            extra={"span": name, "duration": duration, "request_id": get_request_id()}
+                        )
+            return async_wrapper
 
+        @functools.wraps(func)
         def sync_wrapper(*args, **kwargs):
             start = time.time()
             try:
                 return func(*args, **kwargs)
             finally:
                 duration = time.time() - start
-                req_id = get_request_id()
                 if duration > 0.5:
                     app_logger.debug(
                         f"Trace [{name}] 耗时: {duration:.3f}s",
-                        extra={"span": name, "duration": duration, "request_id": req_id}
+                        extra={"span": name, "duration": duration, "request_id": get_request_id()}
                     )
-
-        import asyncio
-        if asyncio.iscoroutinefunction(func):
-            return async_wrapper
         return sync_wrapper
     return decorator

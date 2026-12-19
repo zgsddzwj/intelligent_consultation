@@ -3,13 +3,13 @@
 版本以 app.config.settings.APP_VERSION 为唯一来源，此处不再单独维护。
 """
 import asyncio
-import hmac
 import time
 from contextlib import asynccontextmanager
 from typing import Dict, Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -19,8 +19,9 @@ from starlette.responses import Response
 from app.config import get_settings
 from app.utils.logger import app_logger
 from app.api.middleware import LoggingMiddleware
-from app.api.middleware.compression import CompressionMiddleware
 from app.common.exceptions import BaseAppException
+from app.common.request_utils import verify_ops_token
+from app.common.tracing import TracingMiddleware
 from app.common.error_handler import (
     app_exception_handler,
     validation_exception_handler,
@@ -366,12 +367,13 @@ if settings.ENVIRONMENT == "production":
         allowed_hosts=settings.TRUSTED_HOSTS,
     )
 
-# 追踪中间件
-from app.common.tracing import TracingMiddleware
-app.add_middleware(TracingMiddleware)
+# 注册顺序说明：FastAPI/Starlette 中间件按 LIFO（后注册先执行）工作。
+# 期望执行链（外 -> 内）：
+# CORSMiddleware -> TracingMiddleware -> AuthMiddleware -> RateLimitEnhancedMiddleware
+#   -> UnifiedResponseMiddleware -> RequestValidatorMiddleware -> LoggingMiddleware -> GZipMiddleware
 
-# 压缩中间件
-app.add_middleware(CompressionMiddleware)
+# 响应压缩中间件（使用 Starlette 原生 GZipMiddleware，替代原 BaseHTTPMiddleware 下失效的 CompressionMiddleware）
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # 日志中间件
 app.add_middleware(LoggingMiddleware)
@@ -397,6 +399,9 @@ if settings.RATE_LIMIT_ENABLED:
 if settings.ENABLE_AUTH_MIDDLEWARE:
     from app.api.middleware.auth import AuthMiddleware
     app.add_middleware(AuthMiddleware)
+
+# 追踪中间件（位于认证/日志中间件之外，确保 401 响应与请求日志均可获取 request_id）
+app.add_middleware(TracingMiddleware)
 
 # CORS 最后注册（成为最外层中间件），确保认证/限流产生的401/429响应
 # 以及浏览器 preflight OPTIONS 均携带 Access-Control-* 响应头
@@ -513,19 +518,9 @@ async def liveness_check():
 @app.get("/metrics", tags=["监控"])
 async def metrics(request: Request):
     """Prometheus指标端点（生产环境必须配置 METRICS_ACCESS_TOKEN，否则直接404）"""
-    if settings.METRICS_ACCESS_TOKEN:
-        token = request.headers.get("X-Metrics-Token") or request.query_params.get("token")
-        if not token or not hmac.compare_digest(token, settings.METRICS_ACCESS_TOKEN):
-            return JSONResponse(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                content={"detail": "Invalid metrics token"},
-            )
-    elif settings.ENVIRONMENT == "production":
-        # 生产环境未配置访问令牌时禁止暴露指标（与 /startup 保护逻辑对齐）
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content={"detail": "Not Found"},
-        )
+    denied = verify_ops_token(request, require_in_prod_only=False)
+    if denied:
+        return denied
     from app.infrastructure.monitoring import get_metrics
     return get_metrics()
 
@@ -533,19 +528,9 @@ async def metrics(request: Request):
 @app.get("/startup", tags=["健康检查"])
 async def startup_info(request: Request):
     """启动信息 - 用于排查启动问题（生产环境需 METRICS_ACCESS_TOKEN）"""
-    if settings.ENVIRONMENT == "production":
-        if settings.METRICS_ACCESS_TOKEN:
-            token = request.headers.get("X-Metrics-Token") or request.query_params.get("token")
-            if token != settings.METRICS_ACCESS_TOKEN:
-                return JSONResponse(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    content={"detail": "Invalid metrics token"},
-                )
-        else:
-            return JSONResponse(
-                status_code=status.HTTP_404_NOT_FOUND,
-                content={"detail": "Not Found"},
-            )
+    denied = verify_ops_token(request, require_in_prod_only=True)
+    if denied:
+        return denied
 
     return {
         "ready": _startup_state["ready"],

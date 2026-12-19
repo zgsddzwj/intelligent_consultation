@@ -1,25 +1,20 @@
 """增强版限流中间件 - 支持多维度限流和自适应调整"""
 import asyncio
-import ipaddress
 import time
+import uuid
 from typing import Dict, Tuple
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
+from app.common.request_utils import get_client_ip, is_internal_peer
 from app.services.redis_service import redis_service
 from app.utils.logger import app_logger
 from app.config import get_settings
 
 settings = get_settings()
 
-
-def _is_internal_peer(host: str) -> bool:
-    """判断直连方是否为内网/回环地址（即部署方自己的反向代理）"""
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return addr.is_private or addr.is_loopback
+# 兼容既有引用与测试
+_is_internal_peer = is_internal_peer
 
 
 class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
@@ -59,8 +54,8 @@ class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
         """获取路径对应的限流配置"""
         for prefix, strategy in self.PATH_STRATEGIES.items():
             if path.startswith(prefix):
-                return self.DEFAULT_LIMITS.get(strategy, self.DEFAULT_LIMITS["default"])
-        return self.DEFAULT_LIMITS["default"]
+                return self.DEFAULT_LIMITS.get(strategy, (self.default_calls, self.default_period))
+        return (self.default_calls, self.default_period)
 
     def _get_client_key(self, request: Request) -> str:
         """获取客户端标识键"""
@@ -69,15 +64,7 @@ class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
         if user_id:
             return f"ratelimit:user:{user_id}"
 
-        # 回退到IP地址：X-Forwarded-For 首段可被客户端注入伪造用于绕过限流。
-        # 仅当直连方是内网地址（本方反向代理，nginx 以 $remote_addr 覆写
-        # X-Real-IP、不可注入）时才信任 X-Real-IP；直连流量一律取真实对端地址
-        ip = request.client.host if request.client else "unknown"
-        if _is_internal_peer(ip):
-            real_ip = request.headers.get("X-Real-IP", "").strip()[:45]
-            if real_ip:
-                ip = real_ip
-
+        ip = get_client_ip(request)
         return f"ratelimit:ip:{ip}"
 
     def _check_rate_limit(self, key: str, max_requests: int, window: int) -> Tuple[bool, Dict]:
@@ -85,6 +72,7 @@ class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
         now = time.time()
         try:
             window_start = now - window
+            member = f"{now:.6f}:{uuid.uuid4().hex[:8]}"
 
             # 使用Redis有序集合实现滑动窗口
             pipe = redis_service.client.pipeline()
@@ -95,8 +83,8 @@ class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
             # 获取当前窗口内的请求数
             pipe.zcard(key)
 
-            # 添加当前请求
-            pipe.zadd(key, {str(now): now})
+            # 添加当前请求（唯一成员防止同一时间戳并发请求互相覆盖）
+            pipe.zadd(key, {member: now})
 
             # 设置过期时间
             pipe.expire(key, window)
@@ -104,10 +92,10 @@ class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
             results = pipe.execute()
             current_count = results[1]
 
-            remaining = max(0, max_requests - current_count)
+            remaining = max(0, max_requests - current_count - 1)
             reset_time = int(now + window)
 
-            if current_count > max_requests:
+            if current_count >= max_requests:
                 return False, {
                     "limit": max_requests,
                     "remaining": 0,
@@ -129,10 +117,16 @@ class RateLimitEnhancedMiddleware(BaseHTTPMiddleware):
                     "limit": max_requests,
                     "remaining": 0,
                     "reset": int(now + window),
+                    "window": window,
                     "reason": "rate_limit_backend_unavailable",
                 }
             app_logger.warning(f"限流检查失败（允许通过）: {e}")
-            return True, {"limit": max_requests, "remaining": max_requests, "reset": int(now + window)}
+            return True, {
+                "limit": max_requests,
+                "remaining": max_requests,
+                "reset": int(now + window),
+                "window": window,
+            }
 
     async def dispatch(self, request: Request, call_next):
         # 跳过非API路径

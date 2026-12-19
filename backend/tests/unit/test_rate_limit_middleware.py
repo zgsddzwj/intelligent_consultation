@@ -64,3 +64,24 @@ def test_user_id_takes_precedence():
         headers={},
     )
     assert mw._get_client_key(request) == "ratelimit:user:u-123"
+
+
+def test_fail_closed_includes_window_key(monkeypatch):
+    """Redis 不可用且 fail-closed 时返回的 limit_info 必须包含 window 键（避免 500 KeyError）"""
+    from app.api.middleware import rate_limit_enhanced as mod
+
+    monkeypatch.setattr(mod.settings, "RATE_LIMIT_FAIL_CLOSED", True)
+
+    class _BrokenRedis:
+        @property
+        def client(self):
+            raise RuntimeError("redis down")
+
+    monkeypatch.setattr(mod, "redis_service", _BrokenRedis())
+    mw = RateLimitEnhancedMiddleware(app=None, default_calls=15, default_period=45)
+    assert mw._get_limit_config("/api/v1/unknown") == (15, 45)
+    allowed, info = mw._check_rate_limit("ratelimit:ip:1.2.3.4", 15, 45)
+    assert allowed is False
+    assert info["window"] == 45
+    assert info["limit"] == 15
+    assert info["remaining"] == 0

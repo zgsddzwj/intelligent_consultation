@@ -16,6 +16,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         "/ready",
         "/live",
         "/startup",
+        "/metrics",
+        "/favicon.ico",
         "/docs",
         "/redoc",
         "/openapi.json",
@@ -25,6 +27,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         "/api/v1/health",
         "/api/v1/users/register",
         "/api/v1/users/login",
+        "/voice_files",
     )
 
     @classmethod
@@ -79,5 +82,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         request.state.user_id = payload.get("sub")
         request.state.user_role = payload.get("role")
+        request.state.username = payload.get("username")
 
         return await call_next(request)

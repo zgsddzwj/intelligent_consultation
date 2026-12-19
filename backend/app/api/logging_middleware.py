@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from app.utils.logger import app_logger
+from app.common.request_utils import get_client_ip
 from app.common.tracing import get_request_id
 from app.infrastructure.monitoring import track_http_request
 
@@ -88,11 +89,15 @@ class LoggingMiddleware(BaseHTTPMiddleware):
                 error_detail=error_detail
             )
             
-            # 上报监控指标
+            # 上报监控指标（优先使用路由模板避免动态ID导致Prometheus标签基数爆炸）
             try:
+                route = request.scope.get("route")
+                endpoint_label = getattr(route, "path", None) or (
+                    "unmatched" if status_code == 404 else request.url.path
+                )
                 track_http_request(
                     method=request.method,
-                    endpoint=request.url.path,
+                    endpoint=endpoint_label,
                     status_code=status_code,
                     duration=process_time
                 )
@@ -127,20 +132,8 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         return info
     
     def _get_client_ip(self, request: Request) -> str:
-        """获取客户端真实IP（支持代理）"""
-        # 优先从X-Forwarded-For获取（如果有代理）
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip
-        
-        if request.client:
-            return request.client.host
-        
-        return "unknown"
+        """获取客户端真实IP（仅当直连方为内网反代时信任 X-Real-IP）"""
+        return get_client_ip(request)
     
     def _log_response(self, request: Request, status_code: int,
                       process_time: float, request_id: str,

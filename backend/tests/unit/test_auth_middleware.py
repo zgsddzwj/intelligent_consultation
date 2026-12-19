@@ -23,7 +23,15 @@ async def test_public_paths_skip_auth():
     middleware = AuthMiddleware(app=MagicMock())
     call_next = AsyncMock(return_value=MagicMock(status_code=200))
 
-    for path in ("/health", "/live", "/api/v1/users/login", "/api/v1/users/register"):
+    for path in (
+        "/health",
+        "/live",
+        "/metrics",
+        "/favicon.ico",
+        "/voice_files/demo.mp3",
+        "/api/v1/users/login",
+        "/api/v1/users/register",
+    ):
         request = _make_request(path)
         await middleware.dispatch(request, call_next)
         call_next.assert_called_once()
@@ -62,7 +70,7 @@ async def test_invalid_token_returns_401():
 @pytest.mark.asyncio
 async def test_valid_token_passes_through():
     middleware = AuthMiddleware(app=MagicMock())
-    token = create_access_token({"sub": "42", "role": "patient"})
+    token = create_access_token({"sub": "42", "role": "patient", "username": "alice"})
     request = _make_request("/api/v1/consultation/chat", f"Bearer {token}")
     expected = MagicMock(status_code=200)
     call_next = AsyncMock(return_value=expected)
@@ -72,4 +80,5 @@ async def test_valid_token_passes_through():
     assert response is expected
     assert request.state.user_id == "42"
     assert request.state.user_role == "patient"
+    assert request.state.username == "alice"
     call_next.assert_called_once()

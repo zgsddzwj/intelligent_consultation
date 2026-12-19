@@ -150,18 +150,21 @@ def setup_logger():
                 if key not in log_data:
                     log_data[key] = value
 
-        # 添加异常信息
+        # 添加异常信息（将 TracebackType 格式化为字符串，避免 JSON 序列化 TypeError）
         if record["exception"]:
+            import traceback as _tb
+            exc = record["exception"]
+            tb_str = "".join(_tb.format_tb(exc.traceback)) if exc.traceback else None
             log_data["exception"] = {
-                "type": record["exception"].type.__name__,
-                "value": str(record["exception"].value),
-                "traceback": record["exception"].traceback
+                "type": exc.type.__name__ if exc.type else "Exception",
+                "value": str(exc.value),
+                "traceback": tb_str,
             }
 
         # loguru会把format函数返回值再当format模板执行format_map，
         # JSON花括号被误解析为占位符（每条日志刷KeyError traceback）；
         # 官方做法：序列化结果存入extra，模板仅引用该字段
-        record["extra"]["serialized"] = json.dumps(log_data, ensure_ascii=False)
+        record["extra"]["serialized"] = json.dumps(log_data, ensure_ascii=False, default=str)
         return "{extra[serialized]}" + "\n"
 
     # 控制台输出
