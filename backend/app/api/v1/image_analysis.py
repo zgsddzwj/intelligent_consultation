@@ -69,9 +69,6 @@ _MEDICAL_TERM_PATTERN = re.compile(r'\{\s*"term"\s*:\s*"[^"]+"\s*,\s*"type"\s*:\
 
 
 def _extract_json_from_text(text: str) -> Optional[dict]:
-    """
-    从LLM返回的文本中提取JSON对象（多策略 fallback）
-
     """从 LLM 输出中提取 JSON（委托统一解析器 llm_parsers.extract_json_from_llm）"""
     from app.utils.llm_parsers import extract_json_from_llm
     return extract_json_from_llm(text)
