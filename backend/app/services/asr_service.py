@@ -5,6 +5,7 @@
 
 模型首次加载时会从 ModelScope 下载，之后缓存在本地。
 """
+import threading
 import asyncio
 from typing import Optional
 
@@ -15,15 +16,18 @@ settings = get_settings()
 
 
 class ASRService:
-    """语音识别服务（单例模式，延迟加载模型）"""
+    """语音识别服务（线程安全单例模式，延迟加载模型）"""
 
     _instance: Optional["ASRService"] = None
+    _instance_lock = threading.Lock()
     _model = None
     _initialized = False
 
     def __new__(cls):
         if cls._instance is None:
-            cls._instance = super().__new__(cls)
+            with cls._instance_lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
         return cls._instance
 
     async def initialize(self):

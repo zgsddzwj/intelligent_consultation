@@ -452,23 +452,24 @@ class MilvusService:
             return False
     
     def close(self):
-        """关闭Milvus连接"""
+        """关闭Milvus连接并重置状态"""
         try:
             if self._executor:
                 self._executor.shutdown(wait=True)
             connections.disconnect(alias="default")
+            self._connected = False
+            self._collection = None
             app_logger.info("✓ Milvus连接已关闭")
         except Exception as e:
             app_logger.warning(f"关闭Milvus连接时出错: {e}")
 
 
-# 全局Milvus实例（延迟初始化）
-_milvus_service_opt: Optional[MilvusService] = None
+# 全局Milvus实例（线程安全懒加载单例）
+from app.common.singleton import ThreadSafeSingleton
+
+_milvus_singleton = ThreadSafeSingleton(MilvusService)
 
 
 def get_milvus_service() -> MilvusService:
-    """获取Milvus服务实例（单例模式）"""
-    global _milvus_service_opt
-    if _milvus_service_opt is None:
-        _milvus_service_opt = MilvusService()
-    return _milvus_service_opt
+    """获取Milvus服务实例（线程安全单例模式）"""
+    return _milvus_singleton.get()

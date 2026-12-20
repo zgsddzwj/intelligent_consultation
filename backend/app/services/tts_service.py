@@ -6,6 +6,7 @@ CosyVoice: 阿里开源、150ms 流式延迟、声音克隆、情感控制。
 音频文件存储在本地 VOICE_STORAGE_DIR，并支持 Redis 缓存。
 """
 import asyncio
+import threading
 import hashlib
 import json
 from pathlib import Path
@@ -19,9 +20,10 @@ settings = get_settings()
 
 
 class TTSService:
-    """语音合成服务（单例模式）"""
+    """语音合成服务（线程安全单例模式）"""
 
     _instance: Optional["TTSService"] = None
+    _instance_lock = threading.Lock()
     _storage_dir: Path = None
     # 过期文件清理节流：默认每小时最多扫一次目录
     _CLEANUP_INTERVAL_SECONDS = 3600
@@ -29,8 +31,10 @@ class TTSService:
 
     def __new__(cls):
         if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._ensure_storage_dir()
+            with cls._instance_lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance._ensure_storage_dir()
         return cls._instance
 
     def _ensure_storage_dir(self):
