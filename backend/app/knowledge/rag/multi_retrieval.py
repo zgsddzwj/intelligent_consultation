@@ -1,11 +1,30 @@
 """多路召回融合器 - 整合向量、BM25、语义、图谱检索"""
+import atexit
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
 from typing import List, Dict, Any
 from app.knowledge.rag.retriever import Retriever
 from app.knowledge.rag.bm25_retriever import BM25Retriever
 from app.knowledge.rag.semantic_retriever import SemanticRetriever
 from app.knowledge.rag.kg_retriever import KnowledgeGraphRetriever
 from app.utils.logger import app_logger
-from collections import defaultdict
+
+# 模块级共享线程池（避免每次检索新建/销毁线程，进程退出时统一回收）
+_RETRIEVAL_EXECUTOR: ThreadPoolExecutor | None = None
+_RETRIEVAL_EXECUTOR_LOCK = threading.Lock()
+
+
+def _get_retrieval_executor() -> ThreadPoolExecutor:
+    global _RETRIEVAL_EXECUTOR
+    if _RETRIEVAL_EXECUTOR is None:
+        with _RETRIEVAL_EXECUTOR_LOCK:
+            if _RETRIEVAL_EXECUTOR is None:
+                _RETRIEVAL_EXECUTOR = ThreadPoolExecutor(
+                    max_workers=6, thread_name_prefix="rag_multi"
+                )
+                atexit.register(_RETRIEVAL_EXECUTOR.shutdown, wait=False)
+    return _RETRIEVAL_EXECUTOR
 
 
 class MultiRetrieval:
@@ -162,32 +181,32 @@ class MultiRetrieval:
                 app_logger.warning(f"知识图谱检索失败: {e}")
                 return []
 
-        # 并行执行向量、BM25、KG检索
+        # 并行执行向量、BM25、KG检索（复用模块级共享线程池）
         start = _time.time()
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            futures = {
-                executor.submit(_do_vector): "vector",
-                executor.submit(_do_bm25): "bm25",
-                executor.submit(_do_kg): "kg",
-            }
+        executor = _get_retrieval_executor()
+        futures = {
+            executor.submit(_do_vector): "vector",
+            executor.submit(_do_bm25): "bm25",
+            executor.submit(_do_kg): "kg",
+        }
 
-            for future in as_completed(futures):
-                method = futures[future]
-                try:
-                    results = future.result()
-                    if results:
-                        if method == "vector":
-                            vector_results = results
-                            all_results.append(results)
-                            all_weights.append(self.weights["vector"])
-                        elif method == "bm25":
-                            all_results.append(results)
-                            all_weights.append(self.weights["bm25"])
-                        elif method == "kg":
-                            all_results.append(results)
-                            all_weights.append(self.weights["kg"])
-                except Exception as e:
-                    app_logger.warning(f"{method} 检索异常: {e}")
+        for future in as_completed(futures):
+            method = futures[future]
+            try:
+                results = future.result()
+                if results:
+                    if method == "vector":
+                        vector_results = results
+                        all_results.append(results)
+                        all_weights.append(self.weights["vector"])
+                    elif method == "bm25":
+                        all_results.append(results)
+                        all_weights.append(self.weights["bm25"])
+                    elif method == "kg":
+                        all_results.append(results)
+                        all_weights.append(self.weights["kg"])
+            except Exception as e:
+                app_logger.warning(f"{method} 检索异常: {e}")
 
         app_logger.info(f"并行多路检索耗时: {_time.time() - start:.2f}s")
 
