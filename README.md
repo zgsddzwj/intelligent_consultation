@@ -73,7 +73,7 @@
 | 👁️ **全链路可观测性** | Prometheus 指标 + 告警状态机（normal→pending→firing）+ Profiler（p50/p95/p99）+ Langfuse LLM 追踪 |
 | 🔐 **安全合规设计** | JWT + RBAC、防重放攻击、审计日志脱敏、Fernet 数据加密、Prompt 安全审查（幻觉检测/有害内容过滤） |
 | 🏗️ **云原生就绪** | Docker Compose 一键启动、完整 K8s 配置、GHCR 镜像自动构建、Trivy 漏洞扫描、K8s probes（health/ready/live） |
-| 💅 **现代化前端** | React 18 + TypeScript + Vite，路由级懒加载、Zustand 精确订阅、暗色模式、响应式设计、骨架屏 |
+| 💅 **现代化前端** | React 18 + TypeScript 5.7（strict + `no-explicit-any`）+ Vite 6（无循环分包），路由级懒加载、Zustand 5 集中认证与会话状态、TanStack Query v5、统一浅色设计系统、响应式布局 |
 
 ---
 
@@ -143,7 +143,7 @@ graph TB
 | **📊 医疗知识图谱** | 基于 Neo4j 构建的专业医疗图谱，支持实体识别、关系推理、意图分类与 LRU 查询缓存 |
 | **🧠 ML模型训练** | 生产级 ML 流水线：SVM 意图分类、相关性评分、排序优化、集成学习重排，GridSearchCV 调优 |
 | **👁️ 全链路监控** | Prometheus 指标 + 告警规则引擎 + 性能剖析器(p50/p95/p99) + Langfuse LLM 追踪 |
-| **💅 现代化前端** | React 18 + TypeScript + Vite，代码分割懒加载、Zustand 状态分层、暗色模式、响应式设计 |
+| **💅 现代化前端** | React 18 + TypeScript 5.7 + Vite 6，代码分割懒加载、Zustand 5 + TanStack Query v5、统一浅色主题设计系统、响应式布局 |
 | **🔐 企业级安全** | JWT 认证（生产强制开启）、RBAC 权限、资源归属校验、防重放攻击、审计日志脱敏、数据加密 |
 | **⚡ 极致性能** | 多级缓存(L1 LRU + L2 Redis)、连接池、批量推理、慢查询自动检测 |
 
@@ -160,7 +160,7 @@ graph TB
 | **AI/LLM** | LangChain 0.3, LangGraph 0.2, OpenAI SDK (Sync+Async), 硅基流动 SiliconFlow (Chat/Embedding/Vision 统一接入), Higress AI 网关 (多 Provider 路由/负载均衡/故障转移) |
 | **RAG & 搜索** | Milvus (向量库), BM25, FlagEmbedding (Reranker), Jieba 分词 |
 | **知识图谱** | Neo4j (含 APOC 插件) |
-| **数据存储** | PostgreSQL 15 (业务), Redis 7 (缓存, 同步+异步双客户端), SQLAlchemy 2.0 (select API), MinIO (对象存储) |
+| **数据存储** | PostgreSQL 15 (业务), Redis 7 (缓存, 同步+异步双客户端), SQLAlchemy 2.0 (`DeclarativeBase` + `select()` API + timezone-aware UTC), MinIO (对象存储) |
 | **文档处理** | PDFPlumber, MinerU, PaddleOCR |
 | **机器学习** | Scikit-learn (SVM/随机森林/梯度提升), GridSearchCV 调优 |
 | **监控告警** | Prometheus Client + 自定义告警规则引擎 + Profiler 性能剖析 |
@@ -176,11 +176,11 @@ graph TB
 |------|------|
 | **框架** | React 18 + TypeScript 5.7 + Vite 6 |
 | **UI 组件** | Ant Design 5 |
-| **状态管理** | Zustand 5 (subscribeWithSelector + devtools + persist) |
-| **数据获取** | @tanstack/react-query 5 |
-| **可视化** | react-force-graph-2d (知识图谱力导向图) |
+| **状态管理** | Zustand 5 (`subscribeWithSelector` + `devtools` + `persist` + 集中式 `useAuthStore`) |
+| **数据获取** | @tanstack/react-query 5（管理后台全面迁移，无与 Axios 叠加重试） |
+| **可视化** | react-force-graph-2d (知识图谱力导向图，`ResizeObserver` 自适应容器) |
 | **路由** | React Router DOM 6 (路由级懒加载) |
-| **设计系统** | CSS 变量、暗色模式、骨架屏、玻璃态效果、响应式布局 |
+| **设计系统** | CSS 变量、统一浅色主题、骨架屏、响应式布局、ESLint 9 Flat Config（`no-explicit-any: error`） |
 
 </details>
 
@@ -435,6 +435,8 @@ git push origin feat/your-feature
 - [x] 2026-10 专项优化 6 项：工具重试机制失效修复、移除咨询尾部无效 LLM 调用（token 成本减半）、限流中间件移入线程池并抵御伪造 IP、admin 端点移出事件循环、嵌入客户端连接池复用、导出报告防 OOM
 - [x] 2026-12 深度重构 8 项：全栈依赖升级（FastAPI 0.115+/Pydantic 2.9+/SQLAlchemy 2.0.50+/OpenAI 1.50+/LangChain 0.3/Vite 6/ESLint 9/Zustand 5/TS 5.7）、ESLint 9 Flat Config 迁移、tsconfig ES2023 升级、Repository 层 SQLAlchemy 2.0 select() API 迁移、LLM 服务引入 AsyncOpenAI 双客户端、Redis 服务新增异步客户端+双连接池
 - [x] 2026-12 轻量优化 6 项：后端分层清理无用导入（agents / API / 公共 / database / knowledge / services / infrastructure / utils）、Prompt 安全守卫输出审查正则改为模块级预编译、Vite 预构建声明懒加载路由重依赖（react-markdown / remark-gfm / react-force-graph-2d）避免开发时二次预构建刷新
+- [x] 2026-12 全仓深度重构 9 项：后端中间件栈顺序/追踪上下文复位/鉴权豁免/原生 `GZipMiddleware`/统一 `get_client_ip` 与 `verify_ops_token`、统一 `health_probes`（兼容 Higress 与 K8s readiness 503）/断路器半开单探针/事务与仓储脱敏、通用线程安全 `TTLLRUCache`/多层与语义缓存修复/大小写不敏感 XSS 净化、Langfuse v4 `end_span` 与秒级 flush 适配/`LLMService` 冷却锁与连接池释放、Cypher 参数化与标识符校验/`BaseAgent._format_history` 复用/上下文 `tiktoken` 缓存、RAG `score_and_sort` 修复/`RAGTool` 延迟初始化/`MinerUClient` 会话复用与 Zip Slip 防护；前端集中式 `useAuthStore`/消除 Axios+ReactQuery 9× 叠加重试/消除 Vite 循环分包、SSE EOF 兜底与流代际防护/语音组件生命周期加固、主题一致性与 `KnowledgeGraph` `ResizeObserver` 容器适配
+- [x] 2026-12 现代化深度优化 15 项：后端升级 SQLAlchemy 2.0 `DeclarativeBase` + timezone-aware UTC 时间戳、新增泛型 `ThreadSafeSingleton` 加固 Milvus/ASR/TTS 单例、Pydantic v2 `CORS_ORIGINS` 逗号分隔与 JSON 双格式解析、知识图谱构图拆分为纯函数 `GraphAccumulator` 并异步化查询、抽取统一嵌套 JSON 解析与魔数 MIME 图片编码工具 `llm_parsers.py`、`AIDescriptionGenerator`/`MinerUClient` 非阻塞 I/O 与会话复用、`MultiRetrieval` 共享线程池、统一中文分词模块 `text_utils.py` 并去重免责声明、补充 `test_modern_utils.py`（后端全量 **88 passed, 1 skipped**）；前端移除冗余 ESLint v8 包并启用 `@typescript-eslint/no-explicit-any: error`、管理后台 `DataManagement`/`SecuritySettings`/`SystemMonitoring`/`UserManagement` 全面迁移至 TanStack Query v5、抽离纯函数 `messageParser.ts`、语音动画迁入全局 CSS 与 hover 类替代 JS 突变、`App.tsx` 复用 `NotFoundView` 与完善折叠态头像无障碍按钮
 
 ### 📋 规划中
 - [ ] 移动端 App (React Native / Flutter)
