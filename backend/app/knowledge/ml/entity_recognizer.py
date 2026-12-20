@@ -117,24 +117,17 @@ class MedicalEntityRecognizer:
         }
         
         try:
-            # 尝试提取JSON
-            json_match = _LLM_JSON_PATTERN.search(response)
-            if json_match:
-                json_str = json_match.group(0)
-                parsed = json.loads(json_str)
-                
-                # 验证和清理实体
+            # 使用统一支持嵌套对象与 Markdown 代码块的 JSON 解析器
+            from app.utils.llm_parsers import extract_json_from_llm
+            parsed = extract_json_from_llm(response)
+            if isinstance(parsed, dict):
                 for entity_type in entities.keys():
                     if entity_type in parsed and isinstance(parsed[entity_type], list):
-                        # 去重和过滤空值
-                        entities[entity_type] = list(set([
-                            str(e).strip() 
-                            for e in parsed[entity_type] 
+                        entities[entity_type] = list({
+                            str(e).strip()
+                            for e in parsed[entity_type]
                             if e and str(e).strip()
-                        ]))
-            
-        except json.JSONDecodeError as e:
-            app_logger.warning(f"JSON解析失败: {e}, 响应: {response[:200]}")
+                        })
         except Exception as e:
             app_logger.warning(f"解析LLM响应失败: {e}")
         

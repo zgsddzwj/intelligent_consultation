@@ -72,36 +72,9 @@ def _extract_json_from_text(text: str) -> Optional[dict]:
     """
     从LLM返回的文本中提取JSON对象（多策略 fallback）
 
-    策略顺序：直接解析 → Markdown代码块 → 正则最外层JSON
-    """
-    if not text:
-        return None
-
-    text = text.strip()
-
-    # 策略1: 直接解析JSON
-    try:
-        return json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        pass
-
-    # 策略2: 从Markdown代码块中提取JSON
-    for pattern in _MD_JSON_BLOCK_PATTERNS:
-        match = pattern.search(text)
-        if match:
-            try:
-                return json.loads(match.group(1).strip())
-            except (json.JSONDecodeError, TypeError):
-                continue
-
-    # 策略3: 正则提取最外层JSON对象
-    for match_str in reversed(_OUTER_JSON_PATTERN.findall(text)):
-        try:
-            return json.loads(match_str)
-        except (json.JSONDecodeError, TypeError):
-            continue
-
-    return None
+    """从 LLM 输出中提取 JSON（委托统一解析器 llm_parsers.extract_json_from_llm）"""
+    from app.utils.llm_parsers import extract_json_from_llm
+    return extract_json_from_llm(text)
 
 
 def _parse_medical_terms_json(extraction_result: str) -> List[Dict[str, str]]:
