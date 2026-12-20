@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, useLocation, useNavigate, Link } from 'react-router-dom'
-import { Layout, Menu, Typography, Avatar, Drawer, Button, Spin, Result } from 'antd'
+import { Layout, Menu, Typography, Avatar, Drawer, Button, Spin, Result, Tooltip } from 'antd'
 import ErrorBoundary from './components/ErrorBoundary'
 import AuthGuard from './components/AuthGuard'
 import {
@@ -30,6 +30,19 @@ const PageLoader = () => (
   <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
     <Spin size="large" />
   </div>
+)
+
+const NotFoundView = ({ onGoHome }: { onGoHome: () => void }) => (
+  <Result
+    status="404"
+    title="404"
+    subTitle="抱歉，您访问的页面不存在"
+    extra={
+      <Button type="primary" onClick={onGoHome}>
+        返回首页
+      </Button>
+    }
+  />
 )
 
 const { Content, Footer, Sider } = Layout
@@ -156,14 +169,19 @@ function SiderContent({ collapsed }: { collapsed: boolean }) {
       >
         {collapsed ? (
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Avatar
-              size={36}
-              icon={<UserOutlined />}
-              style={{
-                background: 'linear-gradient(135deg, #0d9488 0%, #14b8a6 100%)',
-                cursor: 'pointer',
-              }}
-            />
+            <Tooltip title={authUser ? `${authUser.username}（点击退出登录）` : '登录 / 注册'} placement="right">
+              <Avatar
+                size={36}
+                icon={<UserOutlined />}
+                role="button"
+                aria-label={authUser ? '退出登录' : '前往登录'}
+                onClick={() => (authUser ? handleLogout() : navigate('/login'))}
+                style={{
+                  background: 'linear-gradient(135deg, #0d9488 0%, #14b8a6 100%)',
+                  cursor: 'pointer',
+                }}
+              />
+            </Tooltip>
           </div>
         ) : (
           <div
@@ -367,21 +385,7 @@ function AppLayout() {
                   }
                 />
                 <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
-                <Route
-                  path="*"
-                  element={
-                    <Result
-                      status="404"
-                      title="404"
-                      subTitle="抱歉，您访问的页面不存在"
-                      extra={
-                        <Button type="primary" onClick={() => navigate('/')}>
-                          返回首页
-                        </Button>
-                      }
-                    />
-                  }
-                />
+                <Route path="*" element={<NotFoundView onGoHome={() => navigate('/')} />} />
               </Routes>
             </Suspense>
           </ErrorBoundary>
@@ -445,21 +449,7 @@ function App() {
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route
-              path="*"
-              element={
-                <Result
-                  status="404"
-                  title="404"
-                  subTitle="抱歉，您访问的页面不存在"
-                  extra={
-                    <Button type="primary" onClick={() => navigate('/')}>
-                      返回首页
-                    </Button>
-                  }
-                />
-              }
-            />
+            <Route path="*" element={<NotFoundView onGoHome={() => navigate('/')} />} />
           </Routes>
         </Suspense>
       </ErrorBoundary>
