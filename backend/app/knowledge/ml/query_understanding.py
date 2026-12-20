@@ -129,8 +129,9 @@ class QueryUnderstanding:
             "whether": "是否" in query or "会不会" in query or "是不是" in query
         }
         
-        # 查询复杂度
-        word_count = len(query.split())
+        # 查询复杂度（使用统一中文分词，避免无空格中文恒为 word_count=1）
+        from app.utils.text_utils import tokenize_chinese
+        word_count = len(tokenize_chinese(query, min_len=1, remove_stopwords=False))
         complexity = "simple" if word_count < 10 else "complex"
         
         # 医疗领域

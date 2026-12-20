@@ -149,11 +149,10 @@ def refresh_access_token(refresh_token: str) -> Optional[Tuple[str, str]]:
     return new_access, new_refresh
 
 
-# 医疗咨询免责声明（API 响应附加）
-DISCLAIMER = (
-    "【免责声明】本回答由 AI 生成，仅供参考，不能替代专业医生的诊断与治疗建议。"
-    "如有不适或紧急情况，请立即就医或拨打急救电话。"
-)
+# 医疗咨询免责声明（统一委托至 prompts.safety.MedicalDisclaimers 单一来源）
+from app.prompts.safety import MedicalDisclaimers
+
+DISCLAIMER = MedicalDisclaimers.API_RESPONSE
 
 
 # ========== 防重放攻击 ==========

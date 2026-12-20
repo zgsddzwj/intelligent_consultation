@@ -71,9 +71,11 @@ class MLReranker:
         features.append(len(doc_text))
         features.append(abs(len(query) - len(doc_text)))
         
-        # 2. 词汇重叠特征
-        query_words = set(query.lower().split())
-        doc_words = set(doc_text.lower().split())
+        # 2. 词汇重叠特征（使用统一中文分词）
+        from app.utils.text_utils import token_set, tokenize_chinese
+        query_tokens = tokenize_chinese(query, min_len=1)
+        query_words = set(query_tokens)
+        doc_words = token_set(doc_text, min_len=1)
         if query_words:
             overlap_ratio = len(query_words & doc_words) / len(query_words)
             features.append(overlap_ratio)
@@ -94,9 +96,9 @@ class MLReranker:
         # 5. 关键词匹配特征
         query_lower = query.lower()
         doc_lower = doc_text.lower()
-        keyword_matches = sum(1 for word in query_lower.split() if word in doc_lower)
+        keyword_matches = sum(1 for word in query_tokens if word in doc_lower)
         features.append(keyword_matches)
-        features.append(keyword_matches / len(query.split()) if query.split() else 0.0)
+        features.append(keyword_matches / len(query_tokens) if query_tokens else 0.0)
         
         # 6. 位置特征（如果文档有位置信息）
         metadata = document.get("metadata", {})

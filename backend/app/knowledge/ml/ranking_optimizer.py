@@ -69,9 +69,10 @@ class RankingOptimizer:
         query_lower = query.lower()
         doc_lower = doc_text.lower()
         
-        # 词汇重叠
-        query_words = set(query_lower.split())
-        doc_words = set(doc_lower.split())
+        # 词汇重叠（使用统一中文分词，避免空格 split 失效）
+        from app.utils.text_utils import token_set
+        query_words = token_set(query_lower, min_len=1)
+        doc_words = token_set(doc_lower, min_len=1)
         if query_words:
             overlap_ratio = len(query_words & doc_words) / len(query_words)
             features.append(overlap_ratio)
