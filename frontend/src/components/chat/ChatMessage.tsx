@@ -4,62 +4,13 @@ import { UserOutlined, RobotOutlined, CopyOutlined, CheckOutlined, ExclamationCi
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Message, RiskLevel, SourceRef } from '../../types/chat'
+import { extractSourcesAndClean, safeExternalUrl } from '../../utils/messageParser'
 import ThinkingPanel from './ThinkingPanel'
 import VoicePlayer from '../voice/VoicePlayer'
 
 interface ChatMessageProps {
   message: Message
   index?: number
-}
-
-/** 匹配内联来源标注，如 [来源：xxx] / [来源:xxx] / [来源1]xxx / [来源N：xxx] */
-function matchInlineSources(content: string): { cleaned: string; sources: SourceRef[] } {
-  const sources: SourceRef[] = []
-  const seen = new Set<string>()
-
-  // 每次都创建新的 RegExp 实例，避免 g 标志的 lastIndex 复用问题
-  const re = /\[来源\s*\d*\s*[：:]\s*([^\]]+?)\]/g
-
-  const cleaned = content.replace(re, (_match, title: string) => {
-    const t = title.trim()
-    if (t && !seen.has(t)) {
-      seen.add(t)
-      sources.push({ title: t })
-    }
-    return ''
-  })
-
-  return { cleaned, sources }
-}
-
-/** 匹配独立的免责声明段（以"免责声明"或"本回答仅供参考"开头的行） */
-function matchDisclaimer(content: string): { cleaned: string; disclaimer: string | null } {
-  const re = /(?:\n+|^)\s*(?:【?免责声明】?[\s\S]*$|本回答仅供参考[\s\S]*$)$/
-  const dMatch = content.match(re)
-  if (dMatch) {
-    return {
-      cleaned: content.slice(0, dMatch.index).trim(),
-      disclaimer: dMatch[0].trim(),
-    }
-  }
-  return { cleaned: content, disclaimer: null }
-}
-
-/** 从正文内容中提取内联来源标注和免责声明，返回清洗后的正文和来源列表 */
-function extractSourcesAndClean(content: string): {
-  body: string
-  inlineSources: SourceRef[]
-  disclaimer: string | null
-} {
-  const { cleaned: s1, sources: inlineSources } = matchInlineSources(content)
-
-  // 清理移除来源后可能残留的多余空格
-  const cleaned = s1.replace(/[ \t]+\n/g, '\n').replace(/  +/g, ' ')
-
-  // 提取免责声明
-  const { cleaned: finalBody, disclaimer } = matchDisclaimer(cleaned)
-
-  return { body: finalBody.trim(), inlineSources, disclaimer }
 }
 
 /** Markdown 渲染插件（模块级常量，保持引用稳定以复用解析管线） */
@@ -267,17 +218,7 @@ function ChatMessage({ message, index = 0 }: ChatMessageProps) {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {allSources.map((s, i) => {
                 // 仅允许 http/https 协议外链；内部来源无 URL 时渲染为纯文本标签而非劫持至 Google 搜索
-                let safeHref: string | null = null
-                if (s.url) {
-                  try {
-                    const parsed = new URL(s.url, window.location.origin)
-                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                      safeHref = parsed.href
-                    }
-                  } catch {
-                    safeHref = null
-                  }
-                }
+                const safeHref = safeExternalUrl(s.url)
                 const chipStyle = {
                   display: 'inline-flex',
                   alignItems: 'center',
