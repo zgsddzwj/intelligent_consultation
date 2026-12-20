@@ -1,8 +1,9 @@
 """应用配置管理"""
 import warnings
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import model_validator
-from typing import List, Optional
+from pydantic import field_validator, model_validator
+from typing import List, Optional, Union
+import json
 from functools import lru_cache
 
 
@@ -19,12 +20,26 @@ class Settings(BaseSettings):
     
     # API
     API_V1_PREFIX: str = "/api/v1"
-    CORS_ORIGINS: List[str] = [
+    CORS_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",
         "http://localhost:5173",
         "http://127.0.0.1:3000",
         "http://127.0.0.1:5173",
-    ]  # 生产环境应通过环境变量 CORS_ORIGINS 配置，多个源用逗号分隔
+    ]  # 支持逗号分隔字符串或 JSON 数组配置
+
+    @field_validator("CORS_ORIGINS", mode="after")
+    @classmethod
+    def _parse_cors_origins(cls, value):
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in raw.split(",") if item.strip()]
+        return value
     
     # Database
     DATABASE_URL: str = ""  # 从.env读取，格式: postgresql://user:password@host:port/dbname
