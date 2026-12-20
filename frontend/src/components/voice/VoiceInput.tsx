@@ -219,17 +219,6 @@ export default function VoiceInput({
           </span>
         </div>
       )}
-
-      <style>{`
-        @keyframes voice-pulse {
-          0%, 100% { transform: scale(1); }
-          50% { transform: scale(1.08); }
-        }
-        @keyframes voice-dot {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.3; }
-        }
-      `}</style>
     </>
   )
 }

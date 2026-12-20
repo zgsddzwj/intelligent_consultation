@@ -88,6 +88,8 @@ export default function WelcomeScreen({ quickSuggestions, onQuickSuggestion }: W
               <button
                 type="button"
                 key={idx}
+                type="button"
+                className="welcome-suggestion-btn"
                 onClick={() => onQuickSuggestion(item.text)}
                 style={{
                   cursor: 'pointer',
@@ -99,16 +101,6 @@ export default function WelcomeScreen({ quickSuggestions, onQuickSuggestion }: W
                   textAlign: 'center',
                   minWidth: '110px',
                   font: 'inherit',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = `${item.color}40`
-                  e.currentTarget.style.boxShadow = `0 4px 12px ${item.color}15`
-                  e.currentTarget.style.transform = 'translateY(-2px)'
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--border-color)'
-                  e.currentTarget.style.boxShadow = 'none'
-                  e.currentTarget.style.transform = 'translateY(0)'
                 }}
               >
                 <div style={{ fontSize: '20px', marginBottom: '4px', color: item.color }}>{item.icon}</div>

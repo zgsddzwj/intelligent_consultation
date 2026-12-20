@@ -245,15 +245,8 @@ function ChatMessage({ message, index = 0 }: ChatMessageProps) {
                     href={safeHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    className="source-chip-link"
                     style={{ ...chipStyle, cursor: 'pointer', maxWidth: '240px' }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = '#eff6ff'
-                      e.currentTarget.style.borderColor = '#2563eb'
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = '#fff'
-                      e.currentTarget.style.borderColor = '#bfdbfe'
-                    }}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       [{i + 1}] {s.title}

@@ -791,6 +791,28 @@ button:focus-visible {
   top: 0;
 }
 
+/* ========== 语音输入动画与通用交互卡片 hover（替代组件内联 <style> 与 JS 样式突变） ========== */
+@keyframes voice-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+@keyframes voice-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.source-chip-link:hover {
+  background: #eff6ff !important;
+  border-color: #2563eb !important;
+}
+
+.welcome-suggestion-btn:hover {
+  border-color: var(--primary-color) !important;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+  transform: translateY(-2px);
+}
+
 /* ========== 打印 ========== */
 @media print {
   body { background: white; color: black; }
