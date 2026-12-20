@@ -20,7 +20,7 @@ export class ApiError extends Error {
   status: number
   code: string
   requestId?: string
-  details?: Record<string, any>
+  details?: Record<string, unknown>
   isRetryable: boolean
 
   constructor(
@@ -28,7 +28,7 @@ export class ApiError extends Error {
     code: string,
     message: string,
     requestId?: string,
-    details?: Record<string, any>,
+    details?: Record<string, unknown>,
     isRetryable: boolean = false
   ) {
     super(message)

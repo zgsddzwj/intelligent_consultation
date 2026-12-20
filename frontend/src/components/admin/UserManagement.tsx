@@ -181,7 +181,7 @@ export default function UserManagement() {
       title: '操作',
       key: 'action',
       width: 120,
-      render: (_: any, record: AdminUser) => (
+      render: (_: unknown, record: AdminUser) => (
         <Space size="small">
           <Tooltip title="编辑">
             <Button type="link" size="small" onClick={() => handleEdit(record)}>

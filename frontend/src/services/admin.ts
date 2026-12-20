@@ -40,7 +40,7 @@ export interface SystemMetrics {
   environment: string
   performance: Record<string, { count: number; avg: number; min: number; max: number; latest: number; p95: number }>
   alerts: Record<string, { value: number; threshold: number; severity: string }>
-  components: Record<string, { status: string; error?: string; [key: string]: any }>
+  components: Record<string, { status: string; error?: string; [key: string]: unknown }>
 }
 
 export interface ExportRequest {

@@ -117,7 +117,7 @@ export default function SystemMonitoring() {
     {
       title: '详情',
       key: 'extra',
-      render: (_: any, record: any) => (
+      render: (_: unknown, record: { error: string; extra: string }) => (
         <Text type="secondary" style={{ fontSize: '12px' }}>
           {record.error || record.extra || '-'}
         </Text>

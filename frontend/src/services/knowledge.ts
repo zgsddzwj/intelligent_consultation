@@ -23,7 +23,7 @@ export interface GraphNode {
   /** 节点类型 (Department/Disease/Symptom/Drug/Examination) */
   type: string
   /** 节点属性 */
-  properties?: Record<string, any>
+  properties?: Record<string, unknown>
 }
 
 /**
