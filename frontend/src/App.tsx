@@ -170,17 +170,26 @@ function SiderContent({ collapsed }: { collapsed: boolean }) {
         {collapsed ? (
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <Tooltip title={authUser ? `${authUser.username}（点击退出登录）` : '登录 / 注册'} placement="right">
-              <Avatar
-                size={36}
-                icon={<UserOutlined />}
-                role="button"
+              <button
+                type="button"
                 aria-label={authUser ? '退出登录' : '前往登录'}
                 onClick={() => (authUser ? handleLogout() : navigate('/login'))}
                 style={{
-                  background: 'linear-gradient(135deg, #0d9488 0%, #14b8a6 100%)',
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
                   cursor: 'pointer',
+                  lineHeight: 0,
                 }}
-              />
+              >
+                <Avatar
+                  size={36}
+                  icon={<UserOutlined />}
+                  style={{
+                    background: 'linear-gradient(135deg, #0d9488 0%, #14b8a6 100%)',
+                  }}
+                />
+              </button>
             </Tooltip>
           </div>
         ) : (

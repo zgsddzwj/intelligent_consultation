@@ -88,7 +88,6 @@ export default function WelcomeScreen({ quickSuggestions, onQuickSuggestion }: W
               <button
                 type="button"
                 key={idx}
-                type="button"
                 className="welcome-suggestion-btn"
                 onClick={() => onQuickSuggestion(item.text)}
                 style={{

@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useMemo, useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Table, Button, Tag, Space, Input, Select, Modal, message,
   Popconfirm, Tooltip, Switch, Row, Col, Card, Statistic,
@@ -19,9 +20,7 @@ const roleConfig: Record<string, { label: string; color: string }> = {
 }
 
 export default function UserManagement() {
-  const [users, setUsers] = useState<AdminUser[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(false)
+  const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [roleFilter, setRoleFilter] = useState<string>('')
@@ -36,27 +35,30 @@ export default function UserManagement() {
   const [editFullName, setEditFullName] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const fetchUsers = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.getUsers({
+  const { data: userList, isLoading, isFetching, error } = useQuery({
+    queryKey: ['admin', 'users', { page, pageSize, role: roleFilter, keyword: appliedKeyword }],
+    queryFn: () =>
+      adminApi.getUsers({
         page,
         page_size: pageSize,
         role: roleFilter || undefined,
         keyword: appliedKeyword || undefined,
-      })
-      setUsers(res.users || [])
-      setTotal(res.total)
-    } catch (err) {
-      message.error(getErrorMessage(err, '加载用户列表失败'))
-    } finally {
-      setLoading(false)
-    }
-  }, [page, pageSize, roleFilter, appliedKeyword])
+      }),
+    placeholderData: (prev) => prev,
+  })
+  const users = useMemo(() => userList?.users ?? [], [userList?.users])
+  const total = userList?.total ?? 0
+  const loading = isLoading || isFetching
+
+  const fetchUsers = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+  }, [queryClient])
 
   useEffect(() => {
-    fetchUsers()
-  }, [fetchUsers])
+    if (error) {
+      message.error({ content: getErrorMessage(error, '加载用户列表失败'), key: 'admin-users-err' })
+    }
+  }, [error])
 
   const handleSearch = useCallback(() => {
     setPage(1)
@@ -127,7 +129,7 @@ export default function UserManagement() {
     }
   }, [fetchUsers])
 
-  const columns = [
+  const columns = useMemo(() => [
     {
       title: 'ID',
       dataIndex: 'id',
@@ -203,7 +205,7 @@ export default function UserManagement() {
         </Space>
       ),
     },
-  ]
+  ], [handleDelete, handleEdit, handleToggleActive])
 
   const activeCount = users.filter(u => u.is_active).length
 
