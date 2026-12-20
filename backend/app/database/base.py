@@ -12,14 +12,20 @@ Example:
     ...     id = Column(Integer, primary_key=True)
     ...     name = Column(String(50))
 """
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import declared_attr
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
+from sqlalchemy import Column, DateTime, String
+from sqlalchemy.orm import DeclarativeBase, declared_attr
 
 
-# 声明式基类 - 所有ORM模型的父类
-Base = declarative_base()
+def utcnow() -> datetime:
+    """返回时区感知的当前 UTC 时间（替代 Python 3.12+ 废弃的 datetime.utcnow）"""
+    return datetime.now(timezone.utc)
+
+
+# SQLAlchemy 2.0 声明式基类 - 所有 ORM 模型的父类
+class Base(DeclarativeBase):
+    pass
 
 
 class TimestampMixin:
@@ -36,10 +42,9 @@ class TimestampMixin:
     @declared_attr
     def created_at(cls):
         """记录创建时间"""
-        from sqlalchemy import Column, DateTime
         return Column(
-            DateTime, 
-            default=datetime.utcnow, 
+            DateTime(timezone=True),
+            default=utcnow,
             nullable=False,
             comment='创建时间'
         )
@@ -47,11 +52,10 @@ class TimestampMixin:
     @declared_attr
     def updated_at(cls):
         """记录最后更新时间"""
-        from sqlalchemy import Column, DateTime
         return Column(
-            DateTime, 
-            default=datetime.utcnow, 
-            onupdate=datetime.utcnow,
+            DateTime(timezone=True),
+            default=utcnow,
+            onupdate=utcnow,
             nullable=False,
             comment='更新时间'
         )
@@ -70,7 +74,6 @@ class UUIDMixin:
     
     @declared_attr
     def id(cls):
-        from sqlalchemy import Column, String
         return Column(
             String(36), 
             primary_key=True, 
@@ -95,9 +98,8 @@ class SoftDeleteMixin:
     
     @declared_attr
     def deleted_at(cls):
-        from sqlalchemy import Column, DateTime
         return Column(
-            DateTime, 
+            DateTime(timezone=True),
             nullable=True,
             default=None,
             comment='删除时间 (NULL表示未删除)'
@@ -110,5 +112,5 @@ class SoftDeleteMixin:
     
     def soft_delete(self) -> None:
         """执行软删除"""
-        self.deleted_at = datetime.utcnow()
+        self.deleted_at = utcnow()
 
