@@ -59,8 +59,8 @@ class MinerUClient:
             raise ValueError("MinerU API URL未配置")
         
         try:
-            # 编码PDF文件
-            pdf_b64 = self.to_b64(file_path)
+            # 在线程池中读取并编码 PDF 文件，避免大文件阻塞异步事件循环
+            pdf_b64 = await asyncio.to_thread(self.to_b64, file_path)
             
             # 准备请求数据
             payload = {

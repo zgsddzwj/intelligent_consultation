@@ -74,9 +74,9 @@ class AIDescriptionGenerator:
             "max_tokens": 1000
         }
         
-        for attempt in range(self.max_retries):
-            try:
-                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
+            for attempt in range(self.max_retries):
+                try:
                     async with session.post(
                         f"{base_url}/chat/completions",
                         headers=headers,
@@ -85,22 +85,22 @@ class AIDescriptionGenerator:
                         if response.status != 200:
                             error_text = await response.text()
                             raise Exception(f"API请求失败: {response.status} - {error_text}")
-                        
+
                         result = await response.json()
                         description = result["choices"][0]["message"]["content"]
-                        
+
                         app_logger.debug(f"AI描述生成成功 (尝试 {attempt + 1}/{self.max_retries})")
                         return description
-            
-            except Exception as e:
-                if attempt == self.max_retries - 1:
-                    app_logger.error(f"AI描述生成失败 (已重试 {self.max_retries} 次): {e}")
-                    return ""
-                
-                # 指数退避
-                delay = self.base_delay * (2 ** attempt)
-                app_logger.warning(f"AI描述生成失败 (尝试 {attempt + 1}/{self.max_retries}): {e}，{delay}秒后重试")
-                await asyncio.sleep(delay)
+
+                except Exception as e:
+                    if attempt == self.max_retries - 1:
+                        app_logger.error(f"AI描述生成失败 (已重试 {self.max_retries} 次): {e}")
+                        return ""
+
+                    # 指数退避
+                    delay = self.base_delay * (2 ** attempt)
+                    app_logger.warning(f"AI描述生成失败 (尝试 {attempt + 1}/{self.max_retries}): {e}，{delay}秒后重试")
+                    await asyncio.sleep(delay)
         
         return ""
     
@@ -163,12 +163,14 @@ class AIDescriptionGenerator:
             return ""
         
         try:
-            # 读取图片并转换为Base64
-            import base64
-            with open(image_path, 'rb') as f:
-                image_bytes = f.read()
-                image_b64 = base64.b64encode(image_bytes).decode('utf-8')
-                image_data = f"data:image/jpeg;base64,{image_b64}"
+            # 异步读取图片并用魔数识别真实 MIME 类型生成 data URI（避免阻塞事件循环）
+            from app.utils.llm_parsers import encode_image_data_uri
+
+            def _read_and_encode() -> str:
+                with open(image_path, 'rb') as f:
+                    return encode_image_data_uri(f.read())
+
+            image_data = await asyncio.to_thread(_read_and_encode)
 
             # 构建提示词（委托至公共库）
             prompt = ImagePrompts.format_image_description_prompt(
