@@ -1,43 +1,40 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
-  Card, Spin, message, Tag, Descriptions, Table,
-  Row, Col, Alert, Typography,
+  Card, Spin, Tag, Descriptions, Table,
+  Row, Col, Alert, Typography, Button,
 } from 'antd'
 import {
   SecurityScanOutlined, LockOutlined, KeyOutlined,
-  ThunderboltOutlined, SafetyCertificateOutlined,
+  ThunderboltOutlined, SafetyCertificateOutlined, ReloadOutlined,
 } from '@ant-design/icons'
-import { adminApi, type SecurityConfig } from '../../services/admin'
-import { ApiError } from '../../services/api'
+import { adminApi } from '../../services/admin'
+import { getErrorMessage, ROLE_LABELS } from '../../utils/errors'
 
 const { Text } = Typography
 
 export default function SecuritySettings() {
-  const [config, setConfig] = useState<SecurityConfig | null>(null)
-  const [loading, setLoading] = useState(false)
+  const { data: config, isLoading, error, refetch } = useQuery({
+    queryKey: ['admin', 'security-config'],
+    queryFn: () => adminApi.getSecurityConfig(),
+  })
 
-  const fetchConfig = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.getSecurityConfig()
-      setConfig(res)
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '加载安全配置失败'
-      message.error(msg)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchConfig()
-  }, [fetchConfig])
-
-  if (loading && !config) {
+  if (isLoading && !config) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
         <Spin size="large" />
       </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="加载安全配置失败"
+        description={getErrorMessage(error)}
+        action={<Button size="small" icon={<ReloadOutlined />} onClick={() => refetch()}>重试</Button>}
+      />
     )
   }
 
@@ -48,7 +45,7 @@ export default function SecuritySettings() {
   // 权限表数据
   const permissionRows = Object.entries(config.rbac.roles).map(([role, perms]) => ({
     key: role,
-    role: { admin: '管理员', doctor: '医生', patient: '患者' }[role] || role,
+    role: ROLE_LABELS[role] || role,
     permissions: perms,
     count: perms.length,
   }))

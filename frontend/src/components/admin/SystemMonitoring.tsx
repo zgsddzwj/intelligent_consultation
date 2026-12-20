@@ -1,14 +1,14 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
-  Card, Spin, message, Tag, Table, Row, Col,
+  Card, Spin, Tag, Table, Row, Col,
   Statistic, Alert, Button, Space, Typography,
 } from 'antd'
 import {
   MonitorOutlined, ReloadOutlined, CheckCircleOutlined,
   WarningOutlined, CloseCircleOutlined, ClockCircleOutlined,
 } from '@ant-design/icons'
-import { adminApi, type SystemMetrics } from '../../services/admin'
-import { ApiError } from '../../services/api'
+import { adminApi } from '../../services/admin'
+import { getErrorMessage } from '../../utils/errors'
 
 const { Text } = Typography
 
@@ -28,31 +28,31 @@ const componentLabels: Record<string, string> = {
 }
 
 export default function SystemMonitoring() {
-  const [metrics, setMetrics] = useState<SystemMetrics | null>(null)
-  const [loading, setLoading] = useState(false)
+  const { data: metrics, isLoading, isFetching, error, refetch } = useQuery({
+    queryKey: ['admin', 'system-metrics'],
+    queryFn: () => adminApi.getSystemMetrics(),
+    staleTime: 30 * 1000,
+  })
+  const loading = isLoading || isFetching
+  const fetchMetrics = () => { void refetch() }
 
-  const fetchMetrics = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.getSystemMetrics()
-      setMetrics(res)
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '加载系统指标失败'
-      message.error(msg)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchMetrics()
-  }, [fetchMetrics])
-
-  if (loading && !metrics) {
+  if (isLoading && !metrics) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
         <Spin size="large" />
       </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="加载系统指标失败"
+        description={getErrorMessage(error)}
+        action={<Button size="small" icon={<ReloadOutlined />} onClick={() => refetch()}>重试</Button>}
+      />
     )
   }
 

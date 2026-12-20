@@ -1,38 +1,46 @@
-import { useState, useCallback, useEffect } from 'react'
-import { Row, Col, Card, Statistic, Spin, message, Table, Progress } from 'antd'
+import { useQuery } from '@tanstack/react-query'
+import { Row, Col, Card, Statistic, Spin, Table, Progress, Alert, Button } from 'antd'
 import {
   DatabaseOutlined, FileTextOutlined, TeamOutlined,
-  MessageOutlined, CloudServerOutlined,
+  MessageOutlined, CloudServerOutlined, ReloadOutlined,
 } from '@ant-design/icons'
-import { adminApi, type DataStats } from '../../services/admin'
-import { ApiError } from '../../services/api'
+import { adminApi } from '../../services/admin'
+import { getErrorMessage } from '../../utils/errors'
+
+const AGENT_COLUMNS = [
+  { title: 'Agent 类型', dataIndex: 'agent_type', key: 'agent_type' },
+  { title: '咨询数', dataIndex: 'count', key: 'count' },
+  {
+    title: '占比',
+    dataIndex: 'percentage',
+    key: 'percentage',
+    render: (val: number) => <Progress percent={val} size="small" style={{ width: 120 }} />,
+  },
+]
 
 export default function DataManagement() {
-  const [stats, setStats] = useState<DataStats | null>(null)
-  const [loading, setLoading] = useState(false)
+  const { data: stats, isLoading, error, refetch } = useQuery({
+    queryKey: ['admin', 'data-stats'],
+    queryFn: () => adminApi.getDataStats(),
+  })
 
-  const fetchStats = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await adminApi.getDataStats()
-      setStats(res)
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '加载数据统计失败'
-      message.error(msg)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchStats()
-  }, [fetchStats])
-
-  if (loading && !stats) {
+  if (isLoading && !stats) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
         <Spin size="large" />
       </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="加载数据统计失败"
+        description={getErrorMessage(error)}
+        action={<Button size="small" icon={<ReloadOutlined />} onClick={() => refetch()}>重试</Button>}
+      />
     )
   }
 
@@ -46,17 +54,6 @@ export default function DataManagement() {
     count,
     percentage: stats.consultations.total > 0 ? Math.round((count / stats.consultations.total) * 100) : 0,
   }))
-
-  const agentColumns = [
-    { title: 'Agent 类型', dataIndex: 'agent_type', key: 'agent_type' },
-    { title: '咨询数', dataIndex: 'count', key: 'count' },
-    {
-      title: '占比',
-      dataIndex: 'percentage',
-      key: 'percentage',
-      render: (val: number) => <Progress percent={val} size="small" style={{ width: 120 }} />,
-    },
-  ]
 
   return (
     <div>
@@ -105,7 +102,7 @@ export default function DataManagement() {
         </Row>
         <Table
           dataSource={agentRows}
-          columns={agentColumns}
+          columns={AGENT_COLUMNS}
           pagination={false}
           size="small"
         />
