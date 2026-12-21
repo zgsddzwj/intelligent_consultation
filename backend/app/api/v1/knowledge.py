@@ -421,8 +421,11 @@ async def get_departments():
         from app.knowledge.graph.neo4j_client import get_neo4j_client
         
         query = "MATCH (d:Department) RETURN d.name as name, d.description as description ORDER BY d.name"
-        neo4j = get_neo4j_client()
-        result = neo4j.execute_query(query, {})
+        def _query_departments():
+            neo4j = get_neo4j_client()
+            return neo4j.execute_query(query, {})
+
+        result = await asyncio.to_thread(_query_departments)
         
         return {
             "departments": [

@@ -53,14 +53,16 @@ async def speech_to_text(
     if not settings.ASR_ENABLED:
         raise HTTPException(status_code=503, detail="ASR 服务未启用")
 
-    # 校验文件大小
-    content = await audio_file.read()
+    # 限制读取上限（max_size + 1），避免超大音频完整读入内存后再返回 413
     max_size = settings.MAX_UPLOAD_SIZE
+    content = await audio_file.read(max_size + 1)
     if len(content) > max_size:
         raise HTTPException(status_code=413, detail=f"音频文件过大，最大 {max_size // 1024 // 1024}MB")
 
-    # 保存到临时文件
-    suffix = os.path.splitext(audio_file.filename or "audio.wav")[1] or ".wav"
+    # 临时文件后缀严格白名单校验，防止异常扩展名写入临时目录
+    allowed_suffixes = {".wav", ".mp3", ".webm", ".ogg", ".m4a", ".flac", ".aac", ".amr"}
+    raw_suffix = os.path.splitext(audio_file.filename or "audio.wav")[1].lower()
+    suffix = raw_suffix if raw_suffix in allowed_suffixes else ".wav"
     tmp_path: Optional[str] = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
