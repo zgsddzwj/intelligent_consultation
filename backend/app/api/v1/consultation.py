@@ -259,8 +259,8 @@ async def chat(
             app_logger.warning(f"数据库操作失败，继续处理咨询: {db_error}")
             consultation = None
 
-        # 5. 准备上下文
-        context_data = request.context or {}
+        # 5. 准备上下文（浅拷贝避免就地突变 request.context）
+        context_data = dict(request.context) if request.context else {}
         if consultation and consultation.messages:
             context_data["history"] = consultation.messages[-10:]
 
@@ -529,7 +529,7 @@ async def chat_stream(
 
 
 @router.post("/feedback", summary="提交用户反馈", description="对咨询结果进行评分和反馈")
-async def submit_feedback(request: FeedbackRequest, db: Session = Depends(get_db)):
+async def submit_feedback(request: FeedbackRequest):
     """提交用户反馈"""
     try:
         from app.services.langfuse_service import langfuse_service
