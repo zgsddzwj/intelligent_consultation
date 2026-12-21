@@ -813,6 +813,37 @@ button:focus-visible {
   transform: translateY(-2px);
 }
 
+/* ========== 登录页移动端响应式布局 ========== */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  background: var(--background-body);
+}
+
+.login-hero {
+  flex: 1 1 55%;
+}
+
+.login-form-panel {
+  flex: 1 1 45%;
+}
+
+@media (max-width: 900px) {
+  .login-page {
+    flex-direction: column;
+  }
+
+  .login-hero {
+    flex: none;
+    padding: 36px 24px !important;
+  }
+
+  .login-form-panel {
+    flex: 1;
+    padding: 32px 20px !important;
+  }
+}
+
 /* ========== 打印 ========== */
 @media print {
   body { background: white; color: black; }

@@ -212,6 +212,7 @@ export default function KnowledgeGraph() {
             <NodeIndexOutlined style={{ color: 'var(--primary-color)', fontSize: '15px' }} />
             <Text strong style={{ whiteSpace: 'nowrap', fontSize: '14px' }}>选择科室</Text>
             <Select
+              aria-label="选择科室筛选"
               style={{ width: 200 }}
               placeholder="请选择科室筛选"
               value={selectedDepartment || undefined}

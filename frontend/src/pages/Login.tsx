@@ -79,17 +79,11 @@ export default function Login() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        background: 'var(--background-body)',
-      }}
-    >
+    <div className="login-page">
       {/* ===== 左侧品牌展示区 ===== */}
       <div
+        className="login-hero"
         style={{
-          flex: '1 1 55%',
           background: 'linear-gradient(135deg, #0f172a 0%, #1e3a5f 50%, #0d9488 100%)',
           display: 'flex',
           flexDirection: 'column',
@@ -215,8 +209,8 @@ export default function Login() {
 
       {/* ===== 右侧表单区 ===== */}
       <div
+        className="login-form-panel"
         style={{
-          flex: '1 1 45%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
