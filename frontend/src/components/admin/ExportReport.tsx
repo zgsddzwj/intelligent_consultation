@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import {
   Card, Button, Radio, Checkbox, Space, message,
   Row, Col, Typography, Divider, Alert,
@@ -22,23 +23,16 @@ const sectionOptions = [
 export default function ExportReport() {
   const [format, setFormat] = useState<'json' | 'csv'>('json')
   const [sections, setSections] = useState<string[]>(['users', 'consultations', 'knowledge', 'system'])
-  const [exporting, setExporting] = useState(false)
 
-  const handleExport = useCallback(async () => {
-    if (sections.length === 0) {
-      message.warning('请至少选择一个导出模块')
-      return
-    }
-
-    setExporting(true)
-    try {
-      const blob = await adminApi.exportReport({ format, sections })
-
+  const exportMutation = useMutation({
+    mutationFn: (params: { format: 'json' | 'csv'; sections: string[] }) =>
+      adminApi.exportReport(params),
+    onSuccess: (blob, variables) => {
       // 创建下载链接并延迟释放 ObjectURL，确保浏览器完成读取
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      const ext = format === 'csv' ? 'csv' : 'json'
+      const ext = variables.format === 'csv' ? 'csv' : 'json'
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
       link.download = `system_report_${timestamp}.${ext}`
       document.body.appendChild(link)
@@ -47,12 +41,19 @@ export default function ExportReport() {
       setTimeout(() => window.URL.revokeObjectURL(url), 1000)
 
       message.success('报告导出成功')
-    } catch (err) {
+    },
+    onError: (err) => {
       message.error(getErrorMessage(err, '导出失败'))
-    } finally {
-      setExporting(false)
+    },
+  })
+
+  const handleExport = useCallback(() => {
+    if (sections.length === 0) {
+      message.warning('请至少选择一个导出模块')
+      return
     }
-  }, [format, sections])
+    exportMutation.mutate({ format, sections })
+  }, [exportMutation, format, sections])
 
   return (
     <div>
@@ -129,11 +130,12 @@ export default function ExportReport() {
           type="primary"
           size="large"
           icon={<DownloadOutlined />}
-          loading={exporting}
+          loading={exportMutation.isPending}
+          disabled={sections.length === 0}
           onClick={handleExport}
           style={{ borderRadius: '10px', minWidth: '160px' }}
         >
-          {exporting ? '正在导出...' : `导出 ${format.toUpperCase()} 报告`}
+          {exportMutation.isPending ? '正在导出...' : `导出 ${format.toUpperCase()} 报告`}
         </Button>
         <Button
           size="large"

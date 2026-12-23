@@ -38,36 +38,58 @@ export default defineConfig(({ mode }) => {
     // 代码分割策略
     rollupOptions: {
       output: {
-        // 手动分块策略：仅拆分大型特性包，移除 catch-all 'vendor' 以消除 Rollup 循环分包警告
+        // 手动分块策略：按功能域与生态拆分大型依赖，兼顾首屏并行加载、长期缓存与避免 Rollup 循环分包警告
         manualChunks(id) {
-          if (!id.includes('node_modules')) return
+          const normalizedId = id.replace(/\\/g, '/')
+          if (!normalizedId.includes('/node_modules/')) return
           // 图谱可视化（含整个d3家族，懒加载）
           if (
-            id.includes('node_modules/react-force-graph') ||
-            id.includes('node_modules/force-graph') ||
-            id.includes('node_modules/d3-')
+            normalizedId.includes('/node_modules/react-force-graph') ||
+            normalizedId.includes('/node_modules/force-graph') ||
+            normalizedId.includes('/node_modules/d3-')
           ) {
             return 'graph-viz'
           }
           // Markdown渲染链（懒加载）
           if (
-            id.includes('node_modules/react-markdown') ||
-            id.includes('node_modules/remark') ||
-            id.includes('node_modules/micromark') ||
-            id.includes('node_modules/mdast') ||
-            id.includes('node_modules/hast') ||
-            id.includes('node_modules/unified') ||
-            id.includes('node_modules/unist') ||
-            id.includes('node_modules/vfile')
+            normalizedId.includes('/node_modules/react-markdown') ||
+            normalizedId.includes('/node_modules/remark') ||
+            normalizedId.includes('/node_modules/micromark') ||
+            normalizedId.includes('/node_modules/mdast') ||
+            normalizedId.includes('/node_modules/hast') ||
+            normalizedId.includes('/node_modules/unified') ||
+            normalizedId.includes('/node_modules/unist') ||
+            normalizedId.includes('/node_modules/vfile')
           ) {
             return 'markdown'
           }
+          // Ant Design 图标 SVG 定义（纯叶子模块，无循环依赖）
+          if (normalizedId.includes('/node_modules/@ant-design/icons-svg/')) {
+            return 'antd-icons-svg'
+          }
+          // CSS-in-JS 样式引擎（无反向依赖 antd）
+          if (
+            normalizedId.includes('/node_modules/@ant-design/cssinjs') ||
+            normalizedId.includes('/node_modules/@ant-design/fast-color') ||
+            normalizedId.includes('/node_modules/@emotion/') ||
+            normalizedId.includes('/node_modules/stylis/')
+          ) {
+            return 'css-engine'
+          }
+          // 数据请求与状态管理（纯独立依赖层）
+          if (
+            normalizedId.includes('/node_modules/@tanstack/') ||
+            normalizedId.includes('/node_modules/axios/') ||
+            normalizedId.includes('/node_modules/zustand/')
+          ) {
+            return 'data-layer'
+          }
           // React 生态核心库
           if (
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/react-dom/') ||
-            id.includes('node_modules/react-router') ||
-            id.includes('node_modules/scheduler/')
+            normalizedId.includes('/node_modules/react/') ||
+            normalizedId.includes('/node_modules/react-dom/') ||
+            normalizedId.includes('/node_modules/react-router') ||
+            normalizedId.includes('/node_modules/scheduler/')
           ) {
             return 'react-core'
           }

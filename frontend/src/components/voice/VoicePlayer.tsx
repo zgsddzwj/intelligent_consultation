@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { Button, Tooltip, message } from 'antd'
 import { SoundOutlined, PauseOutlined, LoadingOutlined } from '@ant-design/icons'
 import { speechApi } from '../../services/speech'
+import { getErrorMessage } from '../../utils/errors'
 
 interface VoicePlayerProps {
   /** 待播放的文本内容（可为 Markdown，会自动清理） */
@@ -64,12 +65,26 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const playTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const reqIdRef = useRef(0)
 
-  // 文本变化时重置已缓存的音频 URL，避免播放旧文本语音
+  // 文本变化时递增请求序号并重置已缓存音频，防止在途 TTS 响应覆盖新文本状态
   useEffect(() => {
+    reqIdRef.current += 1
+    if (playTimerRef.current) {
+      clearTimeout(playTimerRef.current)
+      playTimerRef.current = null
+    }
     setAudioUrl(null)
     setIsPlaying(false)
+    setIsLoading(false)
   }, [text])
+
+  // 组件卸载时递增序号使在途请求失效
+  useEffect(() => {
+    return () => {
+      reqIdRef.current += 1
+    }
+  }, [])
 
   const handlePlay = useCallback(async () => {
     if (isLoading) return
@@ -92,14 +107,17 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
     const ttsText = cleanMarkdownForTTS(text)
     if (!ttsText) return
 
+    const currentReqId = ++reqIdRef.current
     setIsLoading(true)
     try {
       const result = await speechApi.tts(ttsText)
+      if (currentReqId !== reqIdRef.current) return
       if (result.audio_url) {
         setAudioUrl(result.audio_url)
         if (playTimerRef.current) clearTimeout(playTimerRef.current)
         // 等待 audio 元素渲染后自动播放
         playTimerRef.current = setTimeout(() => {
+          if (currentReqId !== reqIdRef.current) return
           audioRef.current?.play().catch(() => {
             message.info('请再次点击播放按钮收听')
           })
@@ -108,10 +126,12 @@ export default function VoicePlayer({ text }: VoicePlayerProps) {
         message.error('语音合成失败，未获取到音频')
       }
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : '语音合成失败'
-      message.error(errMsg)
+      if (currentReqId !== reqIdRef.current) return
+      message.error(getErrorMessage(err, '语音合成失败'))
     } finally {
-      setIsLoading(false)
+      if (currentReqId === reqIdRef.current) {
+        setIsLoading(false)
+      }
     }
   }, [audioUrl, isLoading, isPlaying, text])
 
