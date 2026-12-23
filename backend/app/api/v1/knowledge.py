@@ -1,6 +1,6 @@
 """知识库API"""
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Query, Response
+from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,6 +17,9 @@ from pathlib import Path
 
 # 知识库写入/删除/图谱变更仅限管理员与医生角色（防止匿名篡改医疗知识库）
 require_kg_editor = require_roles("admin", "doctor")
+
+# 允许上传的知识库文档后缀白名单
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".md", ".docx", ".doc", ".csv", ".json"}
 
 router = APIRouter()
 settings = get_settings()
@@ -37,8 +40,8 @@ def _get_embedder():
 
 class SearchRequest(BaseModel):
     """搜索请求"""
-    query: str
-    top_k: int = 5
+    query: str = Field(..., min_length=1, max_length=1000)
+    top_k: int = Field(5, ge=1, le=50)
 
 
 class SearchResponse(BaseModel):
@@ -58,7 +61,7 @@ class GraphVisualizationRequest(BaseModel):
     """知识图谱可视化请求"""
     department: Optional[str] = None
     disease: Optional[str] = None
-    depth: int = 2  # 查询深度
+    depth: int = Field(2, ge=1, le=4)  # 查询深度
 
 
 class KGEntityCreateRequest(BaseModel):
@@ -93,22 +96,37 @@ async def upload_document(
 ):
     """上传文档（存储到对象存储）"""
     try:
-        # 1. 验证文件大小
-        file_content = await file.read()
+        # 1. 校验文件名与后缀白名单，防止空文件名或路径穿越/不支持格式
+        safe_filename = os.path.basename(file.filename or "").strip()
+        if not safe_filename:
+            raise HTTPException(status_code=400, detail="文件名不能为空")
+
+        file_ext = Path(safe_filename).suffix.lower()
+        if file_ext not in ALLOWED_DOCUMENT_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持的文档格式: {file_ext or '无后缀'}，仅支持 {', '.join(sorted(ALLOWED_DOCUMENT_EXTENSIONS))}"
+            )
+
+        # 2. 有界读取并验证文件大小（max_size + 1，避免超大文件完整读入内存）
+        file_content = await file.read(settings.MAX_UPLOAD_SIZE + 1)
         file_size = len(file_content)
-        
+
+        if file_size == 0:
+            raise HTTPException(status_code=400, detail="文档内容不能为空")
+
         if file_size > settings.MAX_UPLOAD_SIZE:
             raise HTTPException(
                 status_code=400,
                 detail=f"文件大小超过限制: {file_size} > {settings.MAX_UPLOAD_SIZE}"
             )
-        
-        # 2. 上传到对象存储
+
+        # 3. 上传到对象存储
         content_type = file.content_type or "application/octet-stream"
         upload_result = await asyncio.to_thread(
             object_storage_service.upload_document,
             file_data=file_content,
-            filename=file.filename,
+            filename=safe_filename,
             content_type=content_type
         )
         
@@ -116,11 +134,10 @@ async def upload_document(
         storage_type = upload_result["storage_type"]
         storage_bucket = upload_result.get("bucket", "")
         
-        # 3. 处理文档（临时下载到本地处理）
+        # 4. 处理文档（临时写入本地处理，后缀已通过白名单校验）
         temp_file_path = None
         try:
-            # 创建临时文件
-            with tempfile.NamedTemporaryFile(delete=False, suffix=Path(file.filename).suffix) as temp_file:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext) as temp_file:
                 temp_file.write(file_content)
                 temp_file_path = temp_file.name
             
@@ -139,21 +156,21 @@ async def upload_document(
             await asyncio.to_thread(object_storage_service.delete_document, object_key)
             raise HTTPException(status_code=400, detail="文档处理失败，无法提取内容")
         
-        # 4. 向量化并存储（嵌入计算密集，移入线程池）
+        # 5. 向量化并存储（嵌入计算密集，移入线程池）
         texts = [chunk["text"] for chunk in chunks]
         embedder = _get_embedder()
         vectors = await asyncio.to_thread(embedder.embed, texts)
         
-        # 5. 创建文档记录
+        # 6. 创建文档记录
         doc = KnowledgeDocument(
-            title=file.filename,
+            title=safe_filename,
             source=source,
             file_path=None,  # 不再使用本地路径
             object_storage_key=object_key,
             storage_type=storage_type,
             storage_bucket=storage_bucket,
             file_size=file_size,
-            file_type=os.path.splitext(file.filename or "")[1],
+            file_type=file_ext,
             content="\n\n".join(texts),
             is_indexed="0"
         )
@@ -216,7 +233,7 @@ async def upload_document(
 async def download_document(
     document_id: int,
     use_presigned_url: bool = False,
-    expires: int = 3600,
+    expires: int = Query(3600, ge=60, le=86400),
     db: Session = Depends(get_db)
 ):
     """下载文档"""
@@ -341,30 +358,36 @@ async def search_knowledge(request: SearchRequest):
 
 @router.post("/graph/query")
 async def query_knowledge_graph(request: GraphQueryRequest):
-    """查询知识图谱"""
+    """查询知识图谱（Neo4j 同步查询移入线程池，避免阻塞事件循环）"""
     try:
         from app.knowledge.graph.neo4j_client import get_neo4j_client
         from app.knowledge.graph.queries import CypherQueries
-        
+
         queries = CypherQueries()
-        
+
         if request.operation == "get_disease_info":
-            disease_name = request.parameters.get("disease_name")
+            disease_name = (request.parameters.get("disease_name") or "").strip()
+            if not disease_name:
+                raise HTTPException(status_code=400, detail="缺少必填参数: disease_name")
             query = queries.find_disease_by_name(disease_name)
-            neo4j = get_neo4j_client()
-            result = neo4j.execute_query(query, {"name": disease_name})
+            result = await asyncio.to_thread(
+                lambda: get_neo4j_client().execute_query(query, {"name": disease_name})
+            )
             return {"operation": request.operation, "result": result}
-        
+
         elif request.operation == "get_drug_info":
-            drug_name = request.parameters.get("drug_name")
+            drug_name = (request.parameters.get("drug_name") or "").strip()
+            if not drug_name:
+                raise HTTPException(status_code=400, detail="缺少必填参数: drug_name")
             query = "MATCH (d:Drug {name: $drug_name}) RETURN d"
-            neo4j = get_neo4j_client()
-            result = neo4j.execute_query(query, {"drug_name": drug_name})
+            result = await asyncio.to_thread(
+                lambda: get_neo4j_client().execute_query(query, {"drug_name": drug_name})
+            )
             return {"operation": request.operation, "result": result}
-        
+
         else:
             raise HTTPException(status_code=400, detail=f"不支持的操作: {request.operation}")
-            
+
     except HTTPException:
         raise
     except Exception as e:
@@ -448,14 +471,16 @@ async def add_kg_entity(
     request: KGEntityCreateRequest,
     current_user: dict = Depends(require_kg_editor),
 ):
-    """添加或更新知识图谱实体（MERGE 语义，幂等）
+    """添加或更新知识图谱实体（MERGE 语义，幂等；同步 Neo4j 写入移入线程池）
     
     支持的实体类型：Disease, Symptom, Drug, Examination, Department
     """
     from app.services.kg_update_service import get_kg_update_service
     try:
         service = get_kg_update_service()
-        result = service.add_entity(request.entity_type, request.name, request.properties)
+        result = await asyncio.to_thread(
+            service.add_entity, request.entity_type, request.name, request.properties
+        )
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -473,7 +498,9 @@ async def delete_kg_entity(
     from app.services.kg_update_service import get_kg_update_service
     try:
         service = get_kg_update_service()
-        result = service.delete_entity(request.entity_type, request.name)
+        result = await asyncio.to_thread(
+            service.delete_entity, request.entity_type, request.name
+        )
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -494,7 +521,8 @@ async def add_kg_relationship(
     from app.services.kg_update_service import get_kg_update_service
     try:
         service = get_kg_update_service()
-        result = service.add_relationship(
+        result = await asyncio.to_thread(
+            service.add_relationship,
             request.from_type, request.from_name,
             request.rel_type,
             request.to_type, request.to_name,
@@ -510,18 +538,20 @@ async def add_kg_relationship(
 
 @router.post("/graph/update-from-text")
 async def update_kg_from_text(
-    text: str,
-    source: str = "manual",
+    text: str = Query(..., min_length=1, max_length=20000),
+    source: str = Query("manual", max_length=200),
     current_user: dict = Depends(require_kg_editor),
 ):
-    """从文本中抽取医疗实体并增量更新知识图谱
+    """从文本中抽取医疗实体并增量更新知识图谱（内部含 LLM 与 Neo4j 同步调用，移入线程池）
     
     适用于用户提交一段医疗文本，系统自动识别实体并更新知识图谱。
     """
     from app.services.kg_update_service import get_kg_update_service
     try:
         service = get_kg_update_service()
-        result = service.update_from_document(text, source=source)
+        result = await asyncio.to_thread(
+            service.update_from_document, text, source=source
+        )
         return result
     except Exception as e:
         app_logger.error(f"文本驱动KG更新失败: {e}")
@@ -529,12 +559,12 @@ async def update_kg_from_text(
 
 
 @router.get("/graph/audit-log")
-async def get_kg_audit_log(limit: int = 50):
+async def get_kg_audit_log(limit: int = Query(50, ge=1, le=500)):
     """获取知识图谱更新审计日志"""
     from app.services.kg_update_service import get_kg_update_service
     try:
         service = get_kg_update_service()
-        logs = service.get_audit_log(limit=limit)
+        logs = await asyncio.to_thread(service.get_audit_log, limit=limit)
         return {"logs": logs, "count": len(logs)}
     except Exception as e:
         app_logger.error(f"获取KG审计日志失败: {e}")
