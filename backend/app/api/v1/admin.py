@@ -3,8 +3,8 @@ import time
 import csv
 import io
 import json
-from typing import Optional, List
-from datetime import datetime
+from typing import Optional, List, Literal
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
@@ -42,6 +42,22 @@ def _is_truthy_flag(value) -> bool:
     return str(value).lower() in ("1", "true")
 
 
+def _escape_like(value: str) -> str:
+    """转义 SQL LIKE/ILIKE 通配符（\\、%、_），防止用户输入通配符触发全表扫描或意外匹配。"""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: object) -> str:
+    """防护 CSV/Excel 公式注入：对危险前缀字符加单引号中和。"""
+    text_val = str(value)
+    if text_val and text_val[0] in _CSV_FORMULA_PREFIXES:
+        return f"'{text_val}"
+    return text_val
+
+
 # ========== 请求/响应模型 ==========
 
 class UserListResponse(BaseModel):
@@ -67,7 +83,9 @@ class UserBatchActionRequest(BaseModel):
         max_length=MAX_BATCH_USER_IDS,
         description=f"用户ID列表（单次最多 {MAX_BATCH_USER_IDS} 个）",
     )
-    action: str = Field(..., description="操作: activate/deactivate/delete")
+    action: Literal["activate", "deactivate", "delete"] = Field(
+        ..., description="操作: activate/deactivate/delete"
+    )
 
 
 class DataStatsResponse(BaseModel):
@@ -99,10 +117,11 @@ class SystemMetricsResponse(BaseModel):
 
 class ExportReportRequest(BaseModel):
     """导出报告请求"""
-    format: str = Field("json", description="导出格式: json/csv")
-    sections: List[str] = Field(
+    format: Literal["json", "csv"] = Field("json", description="导出格式: json/csv")
+    sections: List[Literal["users", "consultations", "knowledge", "system"]] = Field(
         default_factory=lambda: ["users", "consultations", "knowledge", "system"],
-        description="导出内容模块"
+        min_length=1,
+        description="导出内容模块",
     )
 
 
@@ -130,10 +149,15 @@ def get_users(
             )
 
     if keyword:
-        like_pattern = f"%{keyword}%"
-        stmt = stmt.where(
-            or_(User.username.ilike(like_pattern), User.email.ilike(like_pattern))
-        )
+        cleaned_keyword = keyword.strip()
+        if cleaned_keyword:
+            like_pattern = f"%{_escape_like(cleaned_keyword)}%"
+            stmt = stmt.where(
+                or_(
+                    User.username.ilike(like_pattern, escape="\\"),
+                    User.email.ilike(like_pattern, escape="\\"),
+                )
+            )
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     users = db.scalars(
@@ -164,8 +188,19 @@ def update_user(
     user_id: int,
     update: UserUpdateRequest,
     db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin),
 ):
     """更新用户信息（角色/状态/姓名）"""
+    if user_id == current_user.get("user_id"):
+        if update.is_active is False:
+            raise ValidationException(
+                "不能禁用当前登录的管理员账号", error_code=ErrorCode.VALIDATION_ERROR
+            )
+        if update.role is not None and update.role != UserRole.ADMIN.value:
+            raise ValidationException(
+                "不能降级当前登录的管理员角色", error_code=ErrorCode.VALIDATION_ERROR
+            )
+
     user = db.scalar(select(User).where(User.id == user_id))
     if not user:
         raise NotFoundException(f"用户 {user_id} 不存在", error_code=ErrorCode.DATA_NOT_FOUND)
@@ -191,8 +226,14 @@ def update_user(
 def delete_user(
     user_id: int,
     db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin),
 ):
     """删除用户"""
+    if user_id == current_user.get("user_id"):
+        raise ValidationException(
+            "不能删除当前登录的管理员账号", error_code=ErrorCode.VALIDATION_ERROR
+        )
+
     user = db.scalar(select(User).where(User.id == user_id))
     if not user:
         raise NotFoundException(f"用户 {user_id} 不存在", error_code=ErrorCode.DATA_NOT_FOUND)
@@ -207,8 +248,18 @@ def delete_user(
 def batch_action_users(
     request: UserBatchActionRequest,
     db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin),
 ):
     """批量启用/禁用/删除用户"""
+    if (
+        request.action in ("deactivate", "delete")
+        and current_user.get("user_id") in request.user_ids
+    ):
+        raise ValidationException(
+            "批量操作不能禁用或删除当前登录的管理员账号",
+            error_code=ErrorCode.VALIDATION_ERROR,
+        )
+
     # 一次性查出目标用户，避免逐个 id 查询造成 N+1
     users = db.scalars(select(User).where(User.id.in_(request.user_ids))).all()
 
@@ -349,9 +400,6 @@ def get_security_config():
 def get_system_metrics(db: Session = Depends(get_db)):
     """获取系统运行指标"""
     from app.infrastructure.monitoring import performance_monitor
-    from app.services.redis_service import redis_service
-    from app.knowledge.graph.neo4j_client import get_neo4j_client
-    from app.services.milvus_service import get_milvus_service
 
     # 性能摘要
     perf_summary = performance_monitor.get_metrics_summary()
@@ -437,8 +485,9 @@ def export_report(
             return rows[:MAX_EXPORT_ROWS]
         return rows
 
+    now_utc = datetime.now(timezone.utc)
     report_data: dict = {}
-    report_data["exported_at"] = datetime.now().isoformat()
+    report_data["exported_at"] = now_utc.isoformat()
     report_data["version"] = settings.APP_VERSION
 
     if "users" in request.sections:
@@ -502,11 +551,11 @@ def export_report(
             "version": settings.APP_VERSION,
             "environment": settings.ENVIRONMENT,
             "uptime_seconds": int(time.time() - _STARTUP_TIME),
-            "exported_at": datetime.now().isoformat(),
+            "exported_at": now_utc.isoformat(),
         }
 
     if request.format == "csv":
-        # 生成 CSV
+        # 生成 CSV（对每个单元格做公式注入防护）
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["Section", "Field", "Value"])
@@ -515,13 +564,21 @@ def export_report(
             if isinstance(data, list):
                 for item in data:
                     for k, v in item.items():
-                        writer.writerow([section, k, str(v)])
+                        writer.writerow([
+                            _sanitize_csv_cell(section),
+                            _sanitize_csv_cell(k),
+                            _sanitize_csv_cell(v),
+                        ])
             elif isinstance(data, dict):
                 for k, v in data.items():
-                    writer.writerow([section, k, str(v)])
+                    writer.writerow([
+                        _sanitize_csv_cell(section),
+                        _sanitize_csv_cell(k),
+                        _sanitize_csv_cell(v),
+                    ])
 
         output.seek(0)
-        filename = f"system_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        filename = f"system_report_{now_utc.strftime('%Y%m%d_%H%M%S')}.csv"
         return StreamingResponse(
             iter([output.getvalue()]),
             media_type="text/csv",
@@ -529,7 +586,7 @@ def export_report(
         )
     else:
         # JSON 格式
-        filename = f"system_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        filename = f"system_report_{now_utc.strftime('%Y%m%d_%H%M%S')}.json"
         content = json.dumps(report_data, ensure_ascii=False, indent=2)
         return StreamingResponse(
             iter([content]),
