@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { Input, Button, message, Upload, Tag, Tooltip, Badge, Typography, Space } from 'antd'
 import {
   SendOutlined,
+  StopOutlined,
   MedicineBoxOutlined,
   HeartOutlined,
   BulbOutlined,
@@ -215,6 +216,11 @@ export default function PatientPortal() {
     handleStreamChat(text)
   }, [isStreaming, addMessage, handleStreamChat])
 
+  const handleStopStream = useCallback(() => {
+    resetStreamState()
+    updateLastMessage({ isStreaming: false, isThinking: false })
+  }, [resetStreamState, updateLastMessage])
+
   const handleImageUpload = async (file: File) => {
     if (isUploading) return false
     // 图片类型校验（后端支持 JPG/PNG/GIF/WebP/BMP）
@@ -235,7 +241,16 @@ export default function PatientPortal() {
       const terms = response.medical_terms
       let formattedTerms = ''
       if (Array.isArray(terms) && terms.length > 0) {
-        formattedTerms = terms.join('、')
+        formattedTerms = terms
+          .map((item) => {
+            if (typeof item === 'string') return item
+            if (item && typeof item === 'object' && 'term' in item && item.term) {
+              return item.type ? `${item.term}（${item.type}）` : item.term
+            }
+            return ''
+          })
+          .filter(Boolean)
+          .join('、')
       } else if (terms && typeof terms === 'object') {
         formattedTerms = Object.entries(terms)
           .filter(([, vals]) => Array.isArray(vals) && vals.length > 0)
@@ -243,9 +258,12 @@ export default function PatientPortal() {
           .join('\n')
       }
 
-      const analysisBody = typeof response.analysis_result === 'string'
-        ? response.analysis_result
-        : (typeof response.analysis === 'string' ? response.analysis : '已完成图片分析')
+      // 优先展示自然语言解读 extracted_text，兜底 analysis_result / analysis
+      const analysisBody = (typeof response.extracted_text === 'string' && response.extracted_text.trim())
+        ? response.extracted_text.trim()
+        : (typeof response.analysis_result === 'string' && response.analysis_result.trim())
+          ? response.analysis_result.trim()
+          : (typeof response.analysis === 'string' && response.analysis.trim() ? response.analysis.trim() : '已完成图片分析')
       const analysisText = formattedTerms
         ? `图片分析结果：\n${analysisBody}\n\n提取的医疗术语：\n${formattedTerms}`
         : `图片分析结果：\n${analysisBody}`
@@ -431,12 +449,19 @@ export default function PatientPortal() {
                 variant="circle"
               />
 
-              <Tooltip title="上传图片进行医疗识别">
-                <Upload beforeUpload={handleImageUpload} showUploadList={false} accept="image/*">
+              <Tooltip title={isUploading ? '正在分析图片...' : '上传图片进行医疗识别'}>
+                <Upload
+                  beforeUpload={handleImageUpload}
+                  showUploadList={false}
+                  accept="image/*"
+                  disabled={isUploading || isStreaming}
+                >
                   <Button
-                    icon={<FileImageOutlined />}
+                    icon={isUploading ? <LoadingOutlined /> : <FileImageOutlined />}
                     shape="circle"
                     size="large"
+                    aria-label="上传医疗图片"
+                    disabled={isUploading || isStreaming}
                     style={{
                       width: '44px',
                       height: '44px',
@@ -451,25 +476,45 @@ export default function PatientPortal() {
                 </Upload>
               </Tooltip>
 
-              <Tooltip title="发送消息 (Enter)">
-                <Button
-                  type="primary"
-                  shape="circle"
-                  size="large"
-                  aria-label="发送消息"
-                  icon={isStreaming ? <LoadingOutlined /> : <SendOutlined />}
-                  onClick={handleSend}
-                  loading={isStreaming}
-                  disabled={!input.trim() || isStreaming}
-                  style={{
-                    width: '44px',
-                    height: '44px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                />
-              </Tooltip>
+              {isStreaming ? (
+                <Tooltip title="停止生成">
+                  <Button
+                    danger
+                    type="primary"
+                    shape="circle"
+                    size="large"
+                    aria-label="停止生成"
+                    icon={<StopOutlined />}
+                    onClick={handleStopStream}
+                    style={{
+                      width: '44px',
+                      height: '44px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  />
+                </Tooltip>
+              ) : (
+                <Tooltip title="发送消息 (Enter)">
+                  <Button
+                    type="primary"
+                    shape="circle"
+                    size="large"
+                    aria-label="发送消息"
+                    icon={<SendOutlined />}
+                    onClick={handleSend}
+                    disabled={!input.trim()}
+                    style={{
+                      width: '44px',
+                      height: '44px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  />
+                </Tooltip>
+              )}
             </div>
           </div>
 

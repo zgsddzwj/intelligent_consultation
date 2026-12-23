@@ -32,7 +32,6 @@ export const speechApi = {
     formData.append('language', 'zh')
 
     return post<ASRResponse>('/speech/asr', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 60000, // ASR 需要更长的超时
     })
   },

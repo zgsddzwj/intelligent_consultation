@@ -49,6 +49,17 @@ export interface ChatStreamOptions {
 }
 
 /**
+ * 咨询历史分页响应（与后端 PaginatedResponse 对齐）
+ */
+export interface PaginatedConsultationHistory {
+  items: ConsultationHistoryItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+/**
  * 反馈请求
  */
 export interface FeedbackRequest {
@@ -241,11 +252,11 @@ export const consultationApi = {
   },
 
   /**
-   * 获取咨询历史记录列表
+   * 获取咨询历史记录列表（分页参数与后端 /consultation/history 对齐）
    */
-  getHistory: (userId?: number, limit = 10) =>
-    get<ConsultationHistoryItem[]>('/consultation/history', {
-      params: { user_id: userId, limit },
+  getHistory: (userId?: number, pageSize = 10, page = 1) =>
+    get<PaginatedConsultationHistory>('/consultation/history', {
+      params: { user_id: userId, page, page_size: pageSize },
     }),
 
   /**

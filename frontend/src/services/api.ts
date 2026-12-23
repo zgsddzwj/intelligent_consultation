@@ -133,6 +133,15 @@ apiClient.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`
     }
 
+    // FormData 上传时移除默认 application/json，交由浏览器自动生成 multipart/form-data 与 boundary
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      if (typeof config.headers.delete === 'function') {
+        config.headers.delete('Content-Type')
+      } else {
+        delete config.headers['Content-Type']
+      }
+    }
+
     // 自动设置超时
     if (!config.timeout) {
       config.timeout = getTimeoutForRequest(config)
