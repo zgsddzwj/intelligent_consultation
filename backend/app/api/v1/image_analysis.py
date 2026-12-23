@@ -6,6 +6,7 @@ from fastapi import APIRouter, UploadFile, File, HTTPException
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
 from app.utils.logger import app_logger
+from app.utils.llm_parsers import detect_image_mime
 from app.utils.validators import validate_image_file
 from app.config import get_settings
 from app.infrastructure.retry import retry
@@ -59,13 +60,31 @@ class MultimodalDiagnosisResponse(BaseModel):
 
 # ==================== 工具函数 ====================
 
-# LLM返回文本JSON提取正则（预编译）
-_MD_JSON_BLOCK_PATTERNS = (
-    re.compile(r'```json\s*(.*?)\s*```', re.DOTALL),
-    re.compile(r'```\s*(.*?)\s*```', re.DOTALL),
-)
-_OUTER_JSON_PATTERN = re.compile(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}')
+# 单张医疗图片上传上限（5MB）
+MAX_IMAGE_UPLOAD_SIZE = 5 * 1024 * 1024
+_VALID_RISK_LEVELS = {"low", "medium", "high"}
+
+# LLM 返回中逐条匹配 term 对象的兜底正则（预编译）
 _MEDICAL_TERM_PATTERN = re.compile(r'\{\s*"term"\s*:\s*"[^"]+"\s*,\s*"type"\s*:\s*"[^"]+"\s*\}')
+
+
+async def _read_and_validate_image(file: UploadFile) -> tuple[bytes, str]:
+    """有界读取并校验上传图片，返回 (bytes, 真实 MIME)。
+
+    最多读取 MAX_IMAGE_UPLOAD_SIZE + 1 字节，防止超大请求先占满内存再被拒绝。
+    """
+    image_content = await file.read(MAX_IMAGE_UPLOAD_SIZE + 1)
+    content_type = file.content_type or "application/octet-stream"
+    is_valid, error_msg = validate_image_file(
+        content_type=content_type,
+        file_size=len(image_content),
+        max_size=MAX_IMAGE_UPLOAD_SIZE,
+    )
+    if not is_valid:
+        raise HTTPException(status_code=400, detail=error_msg)
+
+    detected_mime = detect_image_mime(image_content, fallback=content_type)
+    return image_content, detected_mime
 
 
 def _extract_json_from_text(text: str) -> Optional[dict]:
@@ -190,21 +209,11 @@ async def analyze_medical_image(
     - 重试机制保障可靠性
     """
     try:
-        image_content = await file.read()
-
-        content_type = file.content_type or "application/octet-stream"
-        is_valid, error_msg = validate_image_file(
-            content_type=content_type,
-            file_size=len(image_content),
-            max_size=5 * 1024 * 1024
-        )
-        if not is_valid:
-            raise HTTPException(status_code=400, detail=error_msg)
-
+        image_content, mime_type = await _read_and_validate_image(file)
         image_base64 = base64.b64encode(image_content).decode('utf-8')
 
-        # 使用硅基流动视觉模型进行图片分析（同步调用放入线程池，保留真实 MIME 类型）
-        analysis_text = await asyncio.to_thread(_call_vision_model, image_base64, prompt, content_type)
+        # 使用硅基流动视觉模型进行图片分析（同步调用放入线程池，保留魔数识别后的真实 MIME 类型）
+        analysis_text = await asyncio.to_thread(_call_vision_model, image_base64, prompt, mime_type)
 
         # 使用LLM进一步提取结构化医疗术语（同步调用放入线程池）
         extraction_prompt = KnowledgePrompts.format_image_terms_classify_prompt(analysis_text)
@@ -355,9 +364,9 @@ def _query_kg_for_findings(image_type: str, findings: List[Dict[str, Any]]) -> L
             """
         else:
             kg_query = """
-            MATCH (d:Disease)-[:HAS_SYMPTOM|TREATED_BY|REQUIRES_EXAM]->(r)
+            MATCH (d:Disease)-[rel:HAS_SYMPTOM|TREATED_BY|REQUIRES_EXAM]->(r)
             WHERE d.name CONTAINS $name OR r.name CONTAINS $name
-            RETURN d.name as disease, type(r) as rel_type, r.name as related
+            RETURN d.name as disease, type(rel) as rel_type, r.name as related
             LIMIT 5
             """
 
@@ -394,30 +403,23 @@ async def diagnose_from_image(
         patient_context: 患者背景信息（可选）
     """
     try:
-        image_content = await file.read()
-
-        content_type = file.content_type or "application/octet-stream"
-        is_valid, error_msg = validate_image_file(
-            content_type=content_type,
-            file_size=len(image_content),
-            max_size=5 * 1024 * 1024
-        )
-        if not is_valid:
-            raise HTTPException(status_code=400, detail=error_msg)
-
+        image_content, mime_type = await _read_and_validate_image(file)
         image_base64 = base64.b64encode(image_content).decode('utf-8')
 
         # 构建多模态诊断 Prompt
         diagnosis_prompt = ImagePrompts.format_diagnosis_report_prompt(patient_context)
 
-        # 调用硅基流动视觉模型进行诊断（同步调用放入线程池，保留真实 MIME 类型）
-        raw_result = await asyncio.to_thread(_call_vision_model, image_base64, diagnosis_prompt, content_type)
+        # 调用硅基流动视觉模型进行诊断（同步调用放入线程池，保留魔数识别后的真实 MIME 类型）
+        raw_result = await asyncio.to_thread(_call_vision_model, image_base64, diagnosis_prompt, mime_type)
         parsed = _parse_diagnosis_json(raw_result)
 
         try:
-            confidence = float(parsed.get("image_type_confidence") or 0.0)
+            confidence = max(0.0, min(1.0, float(parsed.get("image_type_confidence") or 0.0)))
         except (TypeError, ValueError):
             confidence = 0.0
+
+        raw_risk = str(parsed.get("risk_level") or "low").lower()
+        risk_level = raw_risk if raw_risk in _VALID_RISK_LEVELS else "low"
 
         # 构建响应
         response = MultimodalDiagnosisResponse(
@@ -426,7 +428,7 @@ async def diagnose_from_image(
             findings=parsed.get("findings", []),
             summary=parsed.get("summary", raw_result[:500] if raw_result else ""),
             recommendations=parsed.get("recommendations", []),
-            risk_level=parsed.get("risk_level", "low"),
+            risk_level=risk_level,
             kg_references=[],
         )
 
