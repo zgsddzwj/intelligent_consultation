@@ -2,12 +2,9 @@
 import time
 import asyncio
 import threading
-from typing import Dict, Any
+from typing import Dict, Any, Literal
 from fastapi import APIRouter, status
-from sqlalchemy import text
-from app.services.redis_service import redis_service
-from app.services.milvus_service import get_milvus_service
-from app.knowledge.graph.neo4j_client import get_neo4j_client
+from fastapi.responses import JSONResponse
 from app.config import get_settings
 
 router = APIRouter()
@@ -15,11 +12,6 @@ settings = get_settings()
 
 # 应用启动时间
 _STARTUP_TIME = time.time()
-
-# 核心服务：失败会导致系统不可用
-CORE_SERVICES = {"database", "redis"}
-# 可选服务：失败仅导致功能降级
-OPTIONAL_SERVICES = {"milvus", "neo4j", "llm"}
 
 # ========== 健康检查结果缓存 ==========
 # 避免频繁探测外部服务，basic 检查缓存 10s，standard 缓存 5s，deep 不缓存
@@ -168,7 +160,7 @@ _health_checker.register("llm", _check_llm, category="optional", timeout=2.0)
 
 @router.get("/health", status_code=status.HTTP_200_OK)
 async def health_check(
-    depth: str = "standard"
+    depth: Literal["basic", "standard", "deep"] = "standard"
 ):
     """
     系统健康检查 - 增强版（含结果缓存）
@@ -198,11 +190,16 @@ async def health_check(
         with _HEALTH_CACHE_LOCK:
             cached = _HEALTH_CACHE.get(cache_key)
             if cached and (time.time() - cached["_cached_at"]) < cache_ttl:
-                # 返回缓存结果，但更新 uptime 和 timestamp
-                cached_data = {**cached}
+                # 剔除内部缓存时间戳并保持与非缓存路径一致的 HTTP 状态码（unhealthy 返回 503）
+                cached_data = {k: v for k, v in cached.items() if k != "_cached_at"}
                 cached_data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 cached_data["uptime_seconds"] = int(time.time() - _STARTUP_TIME)
                 cached_data["cached"] = True
+                if cached_data.get("status") == "unhealthy":
+                    return JSONResponse(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        content=cached_data,
+                    )
                 return cached_data
 
     start_time = time.time()
@@ -246,7 +243,6 @@ async def health_check(
 
     # 不健康时返回503
     if overall_status == "unhealthy":
-        from fastapi.responses import JSONResponse
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content=response_data
@@ -260,27 +256,23 @@ async def readiness_probe():
     """
     K8s Readiness Probe 专用端点
 
-    仅检查核心服务，确保Pod可以接收流量（不就绪时返回 503）。
+    并行检查核心服务，确保Pod可以接收流量（不就绪时返回 503）。
     """
-    from fastapi.responses import JSONResponse
     from app.infrastructure.health_probes import probe_postgresql, probe_redis
 
-    try:
-        await probe_postgresql()
-    except Exception:
+    pg_result, redis_result = await asyncio.gather(
+        probe_postgresql(),
+        probe_redis(),
+        return_exceptions=True,
+    )
+
+    if isinstance(pg_result, Exception):
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "not ready", "reason": "database unavailable"},
         )
 
-    try:
-        info = await probe_redis()
-        if info.get("status") != "healthy":
-            return JSONResponse(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                content={"status": "not ready", "reason": "redis unavailable"},
-            )
-    except Exception:
+    if isinstance(redis_result, Exception) or redis_result.get("status") != "healthy":
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "not ready", "reason": "redis unavailable"},

@@ -10,6 +10,7 @@ from app.agents.operations_agent import OperationsAgent
 from app.common.exceptions import NotFoundException, ExternalServiceException, ErrorCode
 from app.utils.logger import app_logger
 from app.agents.base import get_all_agents_stats
+import asyncio
 import threading
 
 router = APIRouter()
@@ -93,11 +94,31 @@ def _get_agent_or_raise(agent_id: str):
     return agents_map[agent_id]
 
 
+async def _get_agents_async() -> dict:
+    """异步获取Agent集合：首次初始化涉及同步构建检索栈，放入线程池避免阻塞事件循环"""
+    if _agents:
+        return _agents
+    return await asyncio.to_thread(_get_agents)
+
+
+async def _get_agent_or_raise_async(agent_id: str):
+    """异步获取单个Agent，不存在则抛出异常"""
+    agents_map = await _get_agents_async()
+    if agent_id not in agents_map:
+        raise NotFoundException(
+            message=f"Agent '{agent_id}' 不存在",
+            error_code=ErrorCode.DATA_NOT_FOUND,
+            details={"available_agents": list(agents_map.keys())}
+        )
+    return agents_map[agent_id]
+
+
 # ========== 路由 ==========
 
 @router.get("", response_model=ApiResponse)
 async def get_agents():
     """获取所有Agent列表"""
+    agents_map = await _get_agents_async()
     agent_list = [
         AgentInfo(
             id=agent_id,
@@ -107,7 +128,7 @@ async def get_agents():
             tools=[tool.name for tool in agent.tools],
             tool_count=len(agent.tools)
         )
-        for agent_id, agent in _get_agents().items()
+        for agent_id, agent in agents_map.items()
     ]
     
     return {
@@ -120,10 +141,9 @@ async def get_agents():
 @router.post("/{agent_id}/invoke", response_model=ApiResponse)
 async def invoke_agent(agent_id: str, request: InvokeAgentRequest):
     """调用特定Agent处理请求"""
-    agent = _get_agent_or_raise(agent_id)
+    agent = await _get_agent_or_raise_async(agent_id)
     
     try:
-        import asyncio
         # 使用超时控制
         result = await asyncio.wait_for(
             asyncio.to_thread(agent.process, request.input_data),
@@ -148,9 +168,9 @@ async def invoke_agent(agent_id: str, request: InvokeAgentRequest):
             details={"agent_id": agent_id, "timeout": request.timeout}
         )
     except Exception as e:
-        app_logger.error(f"调用Agent失败: {agent_id}, {e}")
+        app_logger.error(f"调用Agent失败: {agent_id}, {e}", exc_info=True)
         raise ExternalServiceException(
-            message=f"Agent '{agent_id}' 执行失败: {str(e)}",
+            message=f"Agent '{agent_id}' 执行失败，请稍后重试",
             error_code=ErrorCode.AGENT_ERROR,
             details={"agent_id": agent_id, "error_type": type(e).__name__}
         )
@@ -159,10 +179,10 @@ async def invoke_agent(agent_id: str, request: InvokeAgentRequest):
 @router.get("/{agent_id}/status", response_model=ApiResponse)
 async def get_agent_status(agent_id: str):
     """获取Agent详细状态（含健康检查）"""
-    agent = _get_agent_or_raise(agent_id)
+    agent = await _get_agent_or_raise_async(agent_id)
     
-    # 执行健康检查
-    health = agent.health_check()
+    # 执行健康检查（移入线程池避免同步依赖检查阻塞事件循环）
+    health = await asyncio.to_thread(agent.health_check)
     
     return {
         "success": True,
@@ -181,7 +201,7 @@ async def get_agent_status(agent_id: str):
 @router.get("/{agent_id}/stats", response_model=ApiResponse)
 async def get_agent_stats(agent_id: str):
     """获取Agent执行统计"""
-    agent = _get_agent_or_raise(agent_id)
+    agent = await _get_agent_or_raise_async(agent_id)
     
     stats = agent.get_stats()
     class_stats = get_all_agents_stats().get(agent_id, {})
@@ -199,9 +219,9 @@ async def get_agent_stats(agent_id: str):
 @router.post("/{agent_id}/health", response_model=ApiResponse)
 async def check_agent_health(agent_id: str):
     """执行Agent健康检查"""
-    agent = _get_agent_or_raise(agent_id)
+    agent = await _get_agent_or_raise_async(agent_id)
 
-    health = agent.health_check()
+    health = await asyncio.to_thread(agent.health_check)
     health_status = health.get("status", "unknown")
 
     if health_status == "unhealthy":
