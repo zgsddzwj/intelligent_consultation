@@ -3,6 +3,7 @@ from typing import List, Dict, Any
 from app.knowledge.rag.embedder import Embedder
 from app.services.milvus_service import get_milvus_service
 from app.utils.logger import app_logger
+import hashlib
 import re
 
 
@@ -94,25 +95,23 @@ class Retriever:
             return []
 
     def _deduplicate_and_fuse(self, results: List[Dict], top_k: int) -> List[Dict]:
-        """去重并融合多查询结果"""
-        seen_texts = {}
+        """去重并融合多查询结果（基于全文 SHA-256 去重且不就地修改入参字典）"""
+        seen_texts: Dict[str, Dict] = {}
         fused = []
 
         for result in results:
             text = result.get("text", "")
-            text_key = text[:100]  # 使用前100字符作为去重键
+            text_key = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
             if text_key in seen_texts:
-                # 更新分数（取最高）
                 existing = seen_texts[text_key]
                 existing["score"] = max(existing.get("score", 0), result.get("score", 0))
                 existing["retrieval_count"] = existing.get("retrieval_count", 1) + 1
             else:
-                result["retrieval_count"] = 1
-                seen_texts[text_key] = result
-                fused.append(result)
+                item = {**result, "retrieval_count": 1}
+                seen_texts[text_key] = item
+                fused.append(item)
 
-        # 按分数排序
         fused.sort(key=lambda x: x.get("score", 0), reverse=True)
         return fused[:top_k]
 

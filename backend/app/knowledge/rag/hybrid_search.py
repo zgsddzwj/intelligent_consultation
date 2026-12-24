@@ -157,7 +157,8 @@ class HybridSearch:
         
         for result in vector_results:
             text = result.get("text", "")
-            text_hash = hashlib.md5(text[:100].encode()).hexdigest()[:16]
+            # 基于全文 SHA-256 去重，避免共享页眉/前缀的文档在 text[:100] 处误碰撞
+            text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
             
             # 去重
             if text_hash in seen_texts:

@@ -115,3 +115,20 @@ def test_cors_origins_supports_comma_and_json():
         "https://b.com",
     ]
     assert Settings(CORS_ORIGINS='["https://c.com"]').CORS_ORIGINS == ["https://c.com"]
+
+
+def test_retriever_deduplicate_avoids_prefix_collision():
+    """Retriever._deduplicate_and_fuse 应基于全文 SHA-256 去重，共享前 100 字的不同文档不应合并"""
+    from app.knowledge.rag.retriever import Retriever
+
+    retriever = Retriever.__new__(Retriever)
+    shared_prefix = "临床指南公共页眉：" + ("A" * 110)
+    d1 = {"text": shared_prefix + " 高血压治疗方案", "score": 0.9}
+    d2 = {"text": shared_prefix + " 糖尿病治疗方案", "score": 0.8}
+    d3 = {"text": shared_prefix + " 高血压治疗方案", "score": 0.95}
+
+    fused = retriever._deduplicate_and_fuse([d1, d2, d3], top_k=5)
+    assert len(fused) == 2
+    assert fused[0]["score"] == 0.95
+    assert fused[0]["retrieval_count"] == 2
+    assert "retrieval_count" not in d1
