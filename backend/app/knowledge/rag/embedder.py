@@ -42,8 +42,8 @@ class Embedder:
             self._cache = CacheManager()
 
     def _get_client(self):
-        """获取 OpenAI 兼容客户端（进程内单例，跨实例复用连接池）"""
-        return get_cached_openai_client("embedding", timeout=60, max_retries=2)
+        """获取 OpenAI 兼容客户端（进程内单例；外层 _embed_with_retry 负责重试，此处关闭 SDK 内置重试避免双重重试放大）"""
+        return get_cached_openai_client("embedding", timeout=60, max_retries=0)
 
     def _make_cache_key(self, text: str) -> str:
         """生成缓存键"""
@@ -94,17 +94,20 @@ class Embedder:
                 to_embed_indices.append(i)
                 to_embed_texts.append(text)
 
-        # 2. 批量处理未缓存的文本
+        # 2. 批量处理未缓存的文本（每批成功后立即写入结果与缓存，避免后续批次失败丢弃已完成向量）
         if to_embed_texts:
             try:
-                embeddings = self._embed_batch(to_embed_texts)
-                for idx, emb in zip(to_embed_indices, embeddings):
-                    results[idx] = emb
-                    # 写入缓存
-                    self._set_cached(texts[idx], emb)
+                for start in range(0, len(to_embed_texts), self.BATCH_SIZE):
+                    batch_texts = to_embed_texts[start:start + self.BATCH_SIZE]
+                    batch_indices = to_embed_indices[start:start + self.BATCH_SIZE]
+                    batch_embeddings = self._embed_with_retry(batch_texts)
+                    for idx, emb in zip(batch_indices, batch_embeddings):
+                        results[idx] = emb
+                        self._set_cached(texts[idx], emb)
             except Exception as e:
-                app_logger.warning(f"嵌入批量处理失败，跳过向量检索: {e}")
-                return []
+                app_logger.warning(f"嵌入批量处理失败，保留已完成批次: {e}")
+                if any(r is None for r in results):
+                    return []
 
         return results
 
