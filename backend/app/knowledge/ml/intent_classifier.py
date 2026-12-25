@@ -163,24 +163,31 @@ class IntentClassifier:
             try:
                 features = self.extract_features(query).reshape(1, -1)
 
-                intent_idx = int(self.svm_model.predict(features)[0])
+                predicted_label = self.svm_model.predict(features)[0]
                 proba = self.svm_model.predict_proba(features)[0]
 
-                # 通过训练保存的 intent_names 映射标签（classes_顺序与proba列对齐）
+                # classes_ 顺序与 proba 列严格对齐，避免预测标签非连续 0..N-1 时越界误索引
                 classes = list(self.svm_model.classes_)
-                intent = (
-                    self.intent_names[intent_idx]
-                    if intent_idx < len(self.intent_names)
-                    else str(classes[intent_idx])
-                )
-                confidence = float(proba[list(classes).index(intent_idx)])
+                pos = classes.index(predicted_label)
+
+                def _label_to_intent(label) -> str:
+                    try:
+                        idx = int(label)
+                        if 0 <= idx < len(self.intent_names):
+                            return self.intent_names[idx]
+                    except (TypeError, ValueError):
+                        pass
+                    return str(label)
+
+                intent = _label_to_intent(predicted_label)
+                confidence = float(proba[pos])
 
                 return {
                     "intent": intent,
                     "intent_name": self.INTENT_TYPES.get(intent, "未知"),
                     "confidence": confidence,
                     "all_probas": {
-                        self.intent_names[c] if c < len(self.intent_names) else str(c): float(p)
+                        _label_to_intent(c): float(p)
                         for c, p in zip(classes, proba)
                     },
                 }
