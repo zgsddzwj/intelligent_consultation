@@ -31,6 +31,10 @@ class QueryStrategySelector:
     
     def __init__(self):
         self.patterns = self._build_patterns()
+        self._compiled_patterns = {
+            qtype: [re.compile(p) for p in plist]
+            for qtype, plist in self.patterns.items()
+        }
     
     def _build_patterns(self) -> Dict[str, List[str]]:
         """构建问题类型识别模式"""
@@ -89,7 +93,7 @@ class QueryStrategySelector:
                 r'帮忙'
             ]
         }
-    
+
     def classify_question(self, query: str, entities: Dict[str, List[str]]) -> Dict[str, Any]:
         """
         分类问题类型并选择查询策略
@@ -125,9 +129,9 @@ class QueryStrategySelector:
         """基于模式匹配分类"""
         scores = {qtype: 0 for qtype in self.QUESTION_TYPES.keys()}
         
-        for qtype, patterns in self.patterns.items():
+        for qtype, patterns in self._compiled_patterns.items():
             for pattern in patterns:
-                if re.search(pattern, query):
+                if pattern.search(query):
                     scores[qtype] += 1
         
         # 返回得分最高的问题类型
@@ -156,9 +160,9 @@ class QueryStrategySelector:
         """计算分类置信度"""
         confidence = 0.5  # 基础置信度
         
-        # 模式匹配得分
-        pattern_matches = sum(1 for pattern in self.patterns.get(question_type, []) 
-                            if re.search(pattern, query))
+        # 模式匹配得分（使用预编译正则）
+        pattern_matches = sum(1 for pattern in self._compiled_patterns.get(question_type, [])
+                            if pattern.search(query))
         if pattern_matches > 0:
             confidence += min(pattern_matches * 0.1, 0.3)
         
