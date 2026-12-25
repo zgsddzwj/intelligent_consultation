@@ -557,7 +557,12 @@ class ObjectStorageService:
     
     def __init__(self):
         self.client = get_object_storage_client()
-        self.storage_type = settings.OBJECT_STORAGE_TYPE.lower()
+        # 反映回退后的实际存储后端类型，避免 MinIO/S3 降级为 LocalStorage 时仍误报原配置类型
+        self.storage_type = (
+            "local"
+            if isinstance(self.client, LocalStorage)
+            else settings.OBJECT_STORAGE_TYPE.lower()
+        )
     
     def generate_object_key(self, filename: str, prefix: str = "documents") -> str:
         """生成对象存储键"""
