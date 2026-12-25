@@ -333,9 +333,14 @@ class SafetyGuard:
         disclaimer_keywords = ["仅供参考", "不替代", "遵医嘱", "请咨询", "专业医生"]
         has_disclaimer = any(kw in output for kw in disclaimer_keywords)
         
-        # 场景特定免责声明
+        # 场景特定免责声明（兼容已包含通用 MedicalDisclaimers.API_RESPONSE 的场景）
+        from app.prompts.safety import MedicalDisclaimers
         scenario_disclaimer = self.MEDICAL_DISCLAIMERS.get(scenario, "")
-        has_scenario_disclaimer = scenario_disclaimer in output if scenario_disclaimer else True
+        has_scenario_disclaimer = (
+            not scenario_disclaimer
+            or scenario_disclaimer in output
+            or MedicalDisclaimers.API_RESPONSE in output
+        )
         
         return {
             "has_disclaimer": has_disclaimer and has_scenario_disclaimer,
