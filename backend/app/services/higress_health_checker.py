@@ -48,17 +48,27 @@ class HigressHealthChecker:
         self._initialized = True
         self._bg_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
+        self._state_lock = threading.Lock()
         self._consecutive_failures = 0
         self._max_failures = 3  # 连续失败 N 次标记为不健康
 
     @property
     def check_url(self) -> Optional[str]:
-        """健康检查 URL"""
+        """健康检查 URL（探测网关 /ai/health 接口）"""
         if not higress_client.enabled:
             return None
-        # Higress 网关管理端口暴露 /ready
         base = settings.HIGRESS_GATEWAY_URL.rstrip("/")
         return f"{base}/ai/health"
+
+    def _record_failure(self, detail: str) -> None:
+        with self._state_lock:
+            self._consecutive_failures += 1
+            failures = self._consecutive_failures
+        app_logger.warning(
+            f"Higress 网关健康检查失败: {detail}, 连续失败 {failures}/{self._max_failures}"
+        )
+        if failures >= self._max_failures:
+            higress_client.update_health_status(False)
 
     def check_once(self) -> bool:
         """执行一次健康检查
@@ -79,32 +89,16 @@ class HigressHealthChecker:
                 response = client.get(url, headers=headers)
 
             if response.status_code == 200:
-                self._consecutive_failures = 0
+                with self._state_lock:
+                    self._consecutive_failures = 0
                 higress_client.update_health_status(True)
                 app_logger.debug("Higress 网关健康检查通过")
                 return True
-            else:
-                self._consecutive_failures += 1
-                app_logger.warning(
-                    f"Higress 网关健康检查异常: HTTP {response.status_code}, "
-                    f"连续失败 {self._consecutive_failures}/{self._max_failures}"
-                )
-
-                if self._consecutive_failures >= self._max_failures:
-                    higress_client.update_health_status(False)
-
-                return False
+            self._record_failure(f"HTTP {response.status_code}")
+            return False
 
         except Exception as e:
-            self._consecutive_failures += 1
-            app_logger.warning(
-                f"Higress 网关健康检查失败: {e}, "
-                f"连续失败 {self._consecutive_failures}/{self._max_failures}"
-            )
-
-            if self._consecutive_failures >= self._max_failures:
-                higress_client.update_health_status(False)
-
+            self._record_failure(str(e))
             return False
 
     def start_background_check(self):
