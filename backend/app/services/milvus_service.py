@@ -7,7 +7,7 @@ from pymilvus import (
     DataType,
     utility,
 )
-from typing import List, Dict, Optional, Tuple
+from typing import Any, List, Dict, Optional, Tuple
 from concurrent.futures import ThreadPoolExecutor
 import json
 import time
@@ -366,7 +366,7 @@ class MilvusService:
             app_logger.error(f"✗ 删除向量失败: {e}")
             return False
     
-    def get_collection_stats(self) -> Dict[str, any]:
+    def get_collection_stats(self) -> Dict[str, Any]:
         """获取集合统计信息"""
         if not self._ensure_connection():
             return {}
@@ -389,7 +389,7 @@ class MilvusService:
             app_logger.error(f"✗ 获取集合统计信息失败: {e}")
             return {}
     
-    def health_check(self) -> Dict[str, any]:
+    def health_check(self) -> Dict[str, Any]:
         """获取健康检查详情"""
         if not self._connected:
             return {"status": "unhealthy", "reason": "未连接（可选服务）", "connected": False}
