@@ -100,11 +100,12 @@ class TTSService:
         if not text or not text.strip():
             return {"audio_url": "", "duration": 0.0, "error": "文本内容为空"}
 
-        # 文本超长截断保护（Edge-TTS 单次合成上限约 3100 字符）
+        # 文本超长截断保护（Edge-TTS 单次合成上限约 3100 字符；先记录原始长度）
         MAX_TTS_TEXT_LENGTH = 3000
         if len(text) > MAX_TTS_TEXT_LENGTH:
+            original_len = len(text)
             text = text[:MAX_TTS_TEXT_LENGTH]
-            app_logger.warning(f"TTS 文本过长({len(text)}字符)，已截断至 {MAX_TTS_TEXT_LENGTH} 字符")
+            app_logger.warning(f"TTS 文本过长({original_len}字符)，已截断至 {MAX_TTS_TEXT_LENGTH} 字符")
 
         # 检查 Redis 缓存
         cache_key = self._get_cache_key(text, voice, rate, volume)
