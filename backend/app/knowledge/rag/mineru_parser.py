@@ -88,19 +88,21 @@ class MinerUParser(BasePDFParser):
                 table_page = table_element.get("page_num", 0)
                 table_bbox = table_element.get("bbox", {})
                 
-                # 查找最近的标题（同一页且位置在表格上方）
+                # 查找最近的标题（同一页且位置在表格上方，取 y1 最大即距离表格最近者）
                 table_title = None
+                best_y1 = float("-inf")
+                table_y0 = table_bbox.get("y0", float("inf"))
                 for title_element in title_elements:
                     title_page = title_element.get("page_num", 0)
                     title_bbox = title_element.get("bbox", {})
-                    
-                    if title_page == table_page:
-                        # 检查标题是否在表格上方
-                        if title_bbox.get("y1", 0) <= table_bbox.get("y0", float('inf')):
-                            title_text = title_element.get("text", "")
-                            if title_text:
-                                table_title = title_text
-                                break
+                    if title_page != table_page:
+                        continue
+                    title_y1 = title_bbox.get("y1", 0)
+                    if title_y1 <= table_y0 and title_y1 >= best_y1:
+                        title_text = title_element.get("text", "")
+                        if title_text:
+                            table_title = title_text
+                            best_y1 = title_y1
                 
                 table_data = {
                     "page": table_page,
@@ -307,14 +309,9 @@ class MinerUParser(BasePDFParser):
                     app_logger.info(f"使用缓存数据: {doc_id}")
                     return cached_data
             
-            # 1. 调用MinerU API解析并下载（同步调用异步方法）
+            # 1. 调用MinerU API解析并下载（使用 asyncio.run 避免遗留已关闭事件循环）
             app_logger.info(f"开始解析PDF: {file_path}")
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                extract_dir = loop.run_until_complete(self.client.parse_and_download(file_path))
-            finally:
-                loop.close()
+            extract_dir = asyncio.run(self.client.parse_and_download(file_path))
             
             # 2. 加载解析结果JSON文件
             # 尝试多种路径格式
@@ -366,18 +363,12 @@ class MinerUParser(BasePDFParser):
                 # 生成表格描述（同步调用异步方法）
                 if tables and settings.ENABLE_TABLE_DESCRIPTION:
                     app_logger.info(f"开始为 {len(tables)} 个表格生成AI描述...")
-                    loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(loop)
-                    try:
-                        tables = loop.run_until_complete(
-                            self.description_generator.generate_table_descriptions_batch(tables)
-                        )
-                        # 验证描述已添加到元数据
-                        for table in tables:
-                            if not table.get("ai_description"):
-                                app_logger.warning(f"表格 {table.get('index')} 未生成AI描述")
-                    finally:
-                        loop.close()
+                    tables = asyncio.run(
+                        self.description_generator.generate_table_descriptions_batch(tables)
+                    )
+                    for table in tables:
+                        if not table.get("ai_description"):
+                            app_logger.warning(f"表格 {table.get('index')} 未生成AI描述")
                     app_logger.info("表格AI描述生成完成")
                 else:
                     # 即使未启用AI描述，也确保每个表格都有description字段
@@ -388,18 +379,12 @@ class MinerUParser(BasePDFParser):
                 # 生成图片描述（同步调用异步方法）
                 if images and settings.ENABLE_IMAGE_DESCRIPTION:
                     app_logger.info(f"开始为 {len(images)} 张图片生成AI描述...")
-                    loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(loop)
-                    try:
-                        images = loop.run_until_complete(
-                            self.description_generator.generate_image_descriptions_batch(images)
-                        )
-                        # 验证描述已添加到元数据
-                        for image in images:
-                            if not image.get("ai_description"):
-                                app_logger.warning(f"图片 {image.get('index')} 未生成AI描述")
-                    finally:
-                        loop.close()
+                    images = asyncio.run(
+                        self.description_generator.generate_image_descriptions_batch(images)
+                    )
+                    for image in images:
+                        if not image.get("ai_description"):
+                            app_logger.warning(f"图片 {image.get('index')} 未生成AI描述")
                     app_logger.info("图片AI描述生成完成")
                 else:
                     # 即使未启用AI描述，也确保每张图片都有description字段
