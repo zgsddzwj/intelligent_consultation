@@ -9,6 +9,7 @@
 """
 import math
 import hashlib
+import re
 import threading
 import time
 from typing import List, Dict, Any, Optional, Tuple
@@ -144,7 +145,8 @@ class ContextManagerV2:
         # 意图分析器
         self._intent_analyzer = IntentAnalyzer()
         
-        # 对话状态
+        # 对话状态（受线程锁保护）
+        self._state_lock = threading.Lock()
         self._conversation_states: Dict[str, ConversationState] = {}
         self._state_last_access: Dict[str, float] = {}  # 会话最后访问时间
         self._state_ttl = 3600  # 会话状态过期时间（秒）
@@ -236,20 +238,24 @@ class ContextManagerV2:
         }
     
     def _get_or_create_state(self, session_id: str) -> ConversationState:
-        """获取或创建对话状态"""
-        # 定期清理过期会话状态
-        now = time.time()
-        if now - self._last_cleanup > self._cleanup_interval:
-            self._cleanup_expired_states()
-        
-        if session_id not in self._conversation_states:
-            self._conversation_states[session_id] = ConversationState()
-        self._state_last_access[session_id] = now
-        return self._conversation_states[session_id]
-    
+        """获取或创建对话状态（线程安全）"""
+        with self._state_lock:
+            now = time.time()
+            if now - self._last_cleanup > self._cleanup_interval:
+                self._cleanup_expired_states_unlocked(now)
+
+            if session_id not in self._conversation_states:
+                self._conversation_states[session_id] = ConversationState()
+            self._state_last_access[session_id] = now
+            return self._conversation_states[session_id]
+
     def _cleanup_expired_states(self):
-        """清理过期的会话状态，防止内存泄漏"""
-        now = time.time()
+        """清理过期的会话状态，防止内存泄漏（线程安全）"""
+        with self._state_lock:
+            self._cleanup_expired_states_unlocked(time.time())
+
+    def _cleanup_expired_states_unlocked(self, now: float):
+        """清理过期会话状态（调用方须持有 self._state_lock）"""
         expired = [
             sid for sid, last_access in self._state_last_access.items()
             if now - last_access > self._state_ttl
@@ -547,15 +553,12 @@ class ContextManagerV2:
         except Exception:
             pass
         
-        # 策略2: 保留意图相关部分，压缩其他部分
-        sections = context.split("\n【")
+        # 策略2: 保留意图相关部分，压缩其他部分（使用前瞻切分，避免丢失【】前缀与错位拼接）
+        sections = [s for s in re.split(r"\n(?=【)", context) if s.strip()]
         preserved_sections = []
         compressed_sections = []
         
         for section in sections:
-            if not section.strip():
-                continue
-            
             # 判断是否与当前意图高度相关
             section_lower = section.lower()
             is_critical = any(keyword in section_lower for keyword in ["对话状态", "当前问题"])
@@ -567,7 +570,7 @@ class ContextManagerV2:
                 compressed_sections.append(section)
         
         # 先保留关键部分
-        result = "\n【".join(preserved_sections)
+        result = "\n".join(preserved_sections)
         result_tokens = self._estimate_tokens(result)
         
         # 如果还有空间，逐步添加压缩后的部分
@@ -576,11 +579,11 @@ class ContextManagerV2:
             for section in compressed_sections:
                 section_tokens = self._estimate_tokens(section)
                 if section_tokens > remaining_budget:
-                    # 简单截断
                     truncated = section[:int(remaining_budget * 2)]
-                    result += "\n【" + truncated + "...（已压缩）"
+                    sep = "\n" if result else ""
+                    result += f"{sep}{truncated}...（已压缩）"
                     break
-                result += "\n【" + section
+                result = f"{result}\n{section}" if result else section
                 remaining_budget -= section_tokens
         
         return result
