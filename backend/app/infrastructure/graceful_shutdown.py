@@ -19,7 +19,7 @@ class GracefulShutdownManager:
 
     def __init__(self, timeout: float = 30.0):
         self.timeout = timeout
-        self._handlers: List[Callable] = []
+        self._handlers: List[tuple[str, Callable]] = []
         self._is_shutting_down = False
         self._shutdown_start_time: Optional[float] = None
 
@@ -54,14 +54,11 @@ class GracefulShutdownManager:
 
         app_logger.info(f"开始优雅关闭，超时: {self.timeout}秒，共 {len(self._handlers)} 个钩子")
 
-        # 并行执行所有关闭钩子（带超时）
-        tasks = []
-        for name, handler in self._handlers:
-            if asyncio.iscoroutinefunction(handler):
-                task = asyncio.create_task(self._run_handler(name, handler))
-            else:
-                task = asyncio.create_task(asyncio.to_thread(handler))
-            tasks.append(task)
+        # 并行执行所有关闭钩子（同步与异步钩子统一经 _run_handler 记录耗时与异常）
+        tasks = [
+            asyncio.create_task(self._run_handler(name, handler))
+            for name, handler in self._handlers
+        ]
 
         if tasks:
             try:
@@ -76,10 +73,13 @@ class GracefulShutdownManager:
         app_logger.info(f"优雅关闭完成，耗时 {elapsed:.2f}秒")
 
     async def _run_handler(self, name: str, handler: Callable):
-        """运行单个关闭钩子"""
+        """运行单个关闭钩子（统一支持同步与异步钩子）"""
         start = time.time()
         try:
-            await handler()
+            if asyncio.iscoroutinefunction(handler):
+                await handler()
+            else:
+                await asyncio.to_thread(handler)
             elapsed = time.time() - start
             app_logger.info(f"✓ 关闭钩子完成: {name} ({elapsed:.2f}s)")
         except Exception as e:
