@@ -19,6 +19,13 @@ class PDFDataExporter:
         self.export_dir.mkdir(parents=True, exist_ok=True)
         self.enabled = settings.ENABLE_PDF_EXPORT
     
+    @staticmethod
+    def _sanitize_doc_id(doc_id: str) -> str:
+        """清洗 doc_id 防止路径遍历（仅保留安全文件名字符）。"""
+        import re
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(str(doc_id)).name).strip("._")
+        return safe or "document"
+
     def export_to_csv(self, doc_id: str, data: Dict[str, Any], 
                      tables: Optional[List[Dict]] = None,
                      images: Optional[List[Dict]] = None) -> Dict[str, Path]:
@@ -38,10 +45,11 @@ class PDFDataExporter:
             return {}
         
         exported_files = {}
+        safe_doc_id = self._sanitize_doc_id(doc_id)
         
         try:
             # 1. 导出主数据
-            main_data_file = self.export_dir / f"{doc_id}_pdf_data.csv"
+            main_data_file = self.export_dir / f"{safe_doc_id}_pdf_data.csv"
             main_rows = []
             
             # 提取文本块（如果有）
@@ -61,7 +69,7 @@ class PDFDataExporter:
             
             # 2. 导出表格数据
             if tables:
-                tables_file = self.export_dir / f"{doc_id}_tables.csv"
+                tables_file = self.export_dir / f"{safe_doc_id}_tables.csv"
                 tables_rows = []
                 
                 for table in tables:
@@ -82,7 +90,7 @@ class PDFDataExporter:
             
             # 3. 导出图片数据
             if images:
-                images_file = self.export_dir / f"{doc_id}_images.csv"
+                images_file = self.export_dir / f"{safe_doc_id}_images.csv"
                 images_rows = []
                 
                 for image in images:
@@ -124,11 +132,13 @@ class PDFDataExporter:
             return None
         
         try:
-            metadata_file = self.export_dir / f"{doc_id}_metadata.json"
+            safe_doc_id = self._sanitize_doc_id(doc_id)
+            metadata_file = self.export_dir / f"{safe_doc_id}_metadata.json"
             
             # 添加时间戳
             metadata_with_timestamp = {
                 **metadata,
+                "parsed_at": metadata.get("parsed_at") or datetime.now().isoformat(),
                 "exported_at": datetime.now().isoformat()
             }
             
@@ -156,7 +166,8 @@ class PDFDataExporter:
         cache_dir = self.export_dir / "cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
         
-        cache_file = cache_dir / f"{doc_id}_parsed.json"
+        safe_doc_id = self._sanitize_doc_id(doc_id)
+        cache_file = cache_dir / f"{safe_doc_id}_parsed.json"
         
         try:
             # 添加时间戳
@@ -186,7 +197,8 @@ class PDFDataExporter:
             解析结果数据，如果不存在则返回None
         """
         cache_dir = self.export_dir / "cache"
-        cache_file = cache_dir / f"{doc_id}_parsed.json"
+        safe_doc_id = self._sanitize_doc_id(doc_id)
+        cache_file = cache_dir / f"{safe_doc_id}_parsed.json"
         
         if not cache_file.exists():
             return None
