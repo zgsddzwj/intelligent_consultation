@@ -122,15 +122,20 @@ class HigressClient:
         if not self.enabled or not self._gateway_url:
             return None
 
-        # OpenAI SDK 会在 base_url 后自动拼接 /chat/completions
-        # 因此我们返回去掉路径后缀的基础 URL
+        # OpenAI SDK 会在 base_url 后自动拼接端点后缀，从配置路径提取前缀避免硬编码漂移
+        def _strip_suffix(path: str, suffix: str) -> str:
+            cleaned = "/" + path.strip("/")
+            return cleaned[: -len(suffix)] if cleaned.endswith(suffix) else cleaned
+
         if endpoint_type == "chat":
-            # /ai/chat/completions -> base_url + /ai
-            return f"{self._gateway_url}/ai"
+            prefix = _strip_suffix(settings.HIGRESS_CHAT_PATH, "/chat/completions")
+            return f"{self._gateway_url}{prefix}"
         elif endpoint_type == "embedding":
-            return f"{self._gateway_url}/ai"
+            prefix = _strip_suffix(settings.HIGRESS_EMBEDDING_PATH, "/embeddings")
+            return f"{self._gateway_url}{prefix}"
         elif endpoint_type == "vision":
-            return f"{self._gateway_url}/ai/vision"
+            prefix = _strip_suffix(settings.HIGRESS_VISION_PATH, "/chat/completions")
+            return f"{self._gateway_url}{prefix}"
         return self._gateway_url
 
     def get_auth_headers(self) -> Dict[str, str]:
