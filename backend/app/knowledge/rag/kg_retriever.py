@@ -294,8 +294,8 @@ class KnowledgeGraphRetriever:
             if not entity_list:
                 continue
             
-            # 限制每个类型的实体数量
-            limit = max_results // len(priority) if priority else max_results
+            # 限制每个类型的实体数量（至少保留 1 个，避免 max_results < len(priority) 时截断为 0）
+            limit = max(1, max_results // len(priority)) if priority else max_results
             for entity_name in entity_list[:limit]:
                 if entity_type == "diseases":
                     results = self.retrieve_by_entity("Disease", entity_name, depth=depth)

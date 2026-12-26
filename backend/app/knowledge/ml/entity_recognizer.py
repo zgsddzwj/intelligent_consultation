@@ -43,6 +43,8 @@ class MedicalEntityRecognizer:
     _CACHE_MAX_SIZE = 500
 
     def __init__(self):
+        import threading
+        self._cache_lock = threading.Lock()
         self.cache: OrderedDict = OrderedDict()  # LRU缓存（最多保留_CACHE_MAX_SIZE条）
 
     def _get_llm(self):
@@ -61,10 +63,12 @@ class MedicalEntityRecognizer:
         Returns:
             实体字典，包含diseases, symptoms, drugs, examinations, departments
         """
-        # 检查缓存（命中时移到末尾标记为最近使用）
-        if use_cache and query in self.cache:
-            self.cache.move_to_end(query)
-            return self.cache[query]
+        # 检查缓存（线程安全，命中时移到末尾标记为最近使用）
+        if use_cache:
+            with self._cache_lock:
+                if query in self.cache:
+                    self.cache.move_to_end(query)
+                    return self.cache[query]
         
         entities = {
             "diseases": [],
@@ -87,12 +91,13 @@ class MedicalEntityRecognizer:
             # 解析LLM返回的JSON
             entities = self._parse_llm_response(response, query)
             
-            # 缓存结果（LRU淘汰）
+            # 缓存结果（线程安全 LRU 淘汰）
             if use_cache:
-                self.cache[query] = entities
-                self.cache.move_to_end(query)
-                if len(self.cache) > self._CACHE_MAX_SIZE:
-                    self.cache.popitem(last=False)  # 淘汰最久未使用的条目
+                with self._cache_lock:
+                    self.cache[query] = entities
+                    self.cache.move_to_end(query)
+                    if len(self.cache) > self._CACHE_MAX_SIZE:
+                        self.cache.popitem(last=False)  # 淘汰最久未使用的条目
             
             app_logger.debug(f"实体识别完成: {query} -> {entities}")
             return entities
