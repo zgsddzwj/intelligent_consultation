@@ -97,7 +97,10 @@ class RedisServiceOptimized:
             return None
     
     async def async_get(self, key: str) -> Optional[str]:
-        """异步获取值（适用于 FastAPI 异步路由）"""
+        """异步获取值（适用于 FastAPI 异步路由；断连时按需尝试重连）"""
+        if not self.async_client:
+            import asyncio
+            await asyncio.to_thread(self._ensure_connection)
         if not self.async_client:
             return None
         
@@ -134,7 +137,10 @@ class RedisServiceOptimized:
             return False
     
     async def async_set(self, key: str, value: Any, ttl: Optional[int] = _DEFAULT_TTL) -> bool:
-        """异步设置值（适用于 FastAPI 异步路由）"""
+        """异步设置值（适用于 FastAPI 异步路由；断连时按需尝试重连）"""
+        if not self.async_client:
+            import asyncio
+            await asyncio.to_thread(self._ensure_connection)
         if not self.async_client:
             return False
 
