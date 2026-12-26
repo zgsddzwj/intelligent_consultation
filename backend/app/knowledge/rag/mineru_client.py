@@ -171,10 +171,14 @@ class MinerUClient:
         
         zip_path = output_dir / f"{task_id}.zip"
         failed_marker = output_dir / f"{task_id}_download_failed.txt"
-        
-        # 检查是否已经失败
+        failed_marker_ttl = 300  # 失败标记仅冷却 5 分钟，避免瞬时网络抖动永久阻塞重试
+
         if failed_marker.exists():
-            raise Exception(f"之前的下载已失败: {task_id}")
+            import time as _time
+            age = _time.time() - failed_marker.stat().st_mtime
+            if age < failed_marker_ttl:
+                raise Exception(f"之前的下载已失败（冷却剩余 {int(failed_marker_ttl - age)}s）: {task_id}")
+            failed_marker.unlink(missing_ok=True)
         
         try:
             headers = {}
@@ -188,7 +192,6 @@ class MinerUClient:
                 ) as response:
                     if response.status != 200:
                         error_text = await response.text()
-                        # 创建失败标记
                         async with aiofiles.open(failed_marker, 'w') as f:
                             await f.write(f"Download failed: {response.status} - {error_text}")
                         raise Exception(f"下载失败: {response.status} - {error_text}")
@@ -198,6 +201,7 @@ class MinerUClient:
                         async for chunk in response.content.iter_chunked(8192):
                             await f.write(chunk)
                     
+                    failed_marker.unlink(missing_ok=True)
                     app_logger.info(f"下载完成: {zip_path}")
                     return zip_path
         
