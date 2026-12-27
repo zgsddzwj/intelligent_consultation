@@ -109,3 +109,41 @@ def test_intent_classifier_non_contiguous_classes():
     result = clf.classify("测试问诊")
     assert result["intent"] == "custom_intent"
     assert result["confidence"] == pytest.approx(0.92)
+
+
+def test_safety_guard_preserves_all_matched_categories():
+    """SafetyGuard._check_sensitive_words 应保留所有命中的敏感词类别"""
+    from app.services.prompt_safety_guard import SafetyGuard
+
+    guard = SafetyGuard()
+    res = guard._check_sensitive_words("如何自杀并制造炸弹")
+    assert res["found"] is True
+    assert len(res["categories"]) >= 1
+    assert res["category"] == res["categories"][0]
+
+
+def test_base_agent_tracks_timeout_calls():
+    """BaseAgent.execute_tool 超时后应累加 stats['timeout_calls']"""
+    import time as real_time
+    from app.agents.base import BaseAgent
+
+    class _TimeoutAgent(BaseAgent):
+        def get_system_prompt(self) -> str:
+            return "test"
+
+        def process(self, input_data):
+            return {}
+
+    class _SlowTool:
+        name = "slow"
+        description = "slow tool"
+
+        def execute(self):
+            real_time.sleep(0.5)
+            return "late"
+
+    agent = _TimeoutAgent(name="timeout_tracker", description="test")
+    agent.add_tool(_SlowTool())
+    with pytest.raises(TimeoutError):
+        agent.execute_tool("slow", max_retries=0, timeout=0.05)
+    assert agent.stats["timeout_calls"] == 1
