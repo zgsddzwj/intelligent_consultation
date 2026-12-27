@@ -146,6 +146,7 @@ class SafetyGuard:
             issues.append({
                 "type": "sensitive_content",
                 "category": sensitive_result["category"],
+                "categories": sensitive_result["categories"],
                 "matched_words": sensitive_result["words"],
                 "severity": "high"
             })
@@ -197,21 +198,25 @@ class SafetyGuard:
         )
     
     def _check_sensitive_words(self, text: str) -> Dict[str, Any]:
-        """检查敏感词"""
+        """检查敏感词（保留全部命中类别，避免后序类别覆盖前序类别）"""
         found_words = []
-        category = ""
-        
+        categories = []
+
         for cat, patterns in self.sensitive_patterns.items():
+            matched_cat = False
             for pattern in patterns:
                 matches = pattern.findall(text)
                 if matches:
                     found_words.extend(matches)
-                    category = cat
-        
+                    matched_cat = True
+            if matched_cat and cat not in categories:
+                categories.append(cat)
+
         return {
             "found": len(found_words) > 0,
-            "category": category,
-            "words": list(set(found_words))
+            "category": categories[0] if categories else "",
+            "categories": categories,
+            "words": list(dict.fromkeys(found_words)),
         }
     
     def _check_prompt_injection(self, text: str) -> Dict[str, Any]:
