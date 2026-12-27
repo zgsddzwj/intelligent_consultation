@@ -302,55 +302,23 @@ class KnowledgeGraphUpdateService:
                     except Exception as e:
                         stats["errors"].append(f"创建实体 {kg_type}:{name} 失败: {e}")
 
-            # 3. 自动建立关系
-            # 疾病 → 症状 (HAS_SYMPTOM)
-            diseases = entity_name_map.get("Disease", [])
-            symptoms = entity_name_map.get("Symptom", [])
-            for disease in diseases:
-                for symptom in symptoms:
-                    try:
-                        self.add_relationship(
-                            "Disease", disease, "HAS_SYMPTOM", "Symptom", symptom
-                        )
-                        stats["relationships_created"] += 1
-                    except Exception:
-                        pass  # 关系创建失败不影响整体
-
-            # 疾病 → 药物 (TREATED_BY)
-            drugs = entity_name_map.get("Drug", [])
-            for disease in diseases:
-                for drug in drugs:
-                    try:
-                        self.add_relationship(
-                            "Disease", disease, "TREATED_BY", "Drug", drug
-                        )
-                        stats["relationships_created"] += 1
-                    except Exception:
-                        pass
-
-            # 疾病 → 检查 (REQUIRES_EXAM)
-            exams = entity_name_map.get("Examination", [])
-            for disease in diseases:
-                for exam in exams:
-                    try:
-                        self.add_relationship(
-                            "Disease", disease, "REQUIRES_EXAM", "Examination", exam
-                        )
-                        stats["relationships_created"] += 1
-                    except Exception:
-                        pass
-
-            # 症状 → 科室 (BELONGS_TO)
-            departments = entity_name_map.get("Department", [])
-            for symptom in symptoms:
-                for dept in departments:
-                    try:
-                        self.add_relationship(
-                            "Symptom", symptom, "BELONGS_TO", "Department", dept
-                        )
-                        stats["relationships_created"] += 1
-                    except Exception:
-                        pass
+            # 3. 自动建立关系（声明式配置消除 4 段重复循环，并记录失败日志而非静默 swallow）
+            relation_specs = (
+                ("Disease", "HAS_SYMPTOM", "Symptom"),
+                ("Disease", "TREATED_BY", "Drug"),
+                ("Disease", "REQUIRES_EXAM", "Examination"),
+                ("Symptom", "BELONGS_TO", "Department"),
+            )
+            for src_type, rel_type, dst_type in relation_specs:
+                for src_name in entity_name_map.get(src_type, []):
+                    for dst_name in entity_name_map.get(dst_type, []):
+                        try:
+                            self.add_relationship(src_type, src_name, rel_type, dst_type, dst_name)
+                            stats["relationships_created"] += 1
+                        except Exception as rel_err:
+                            app_logger.debug(
+                                f"创建关系失败 {src_type}({src_name})-[{rel_type}]->{dst_type}({dst_name}): {rel_err}"
+                            )
 
             self.audit_log.append({
                 "action": "document_update",
