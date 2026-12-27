@@ -146,23 +146,25 @@ class MinerUParser(BasePDFParser):
             else:
                 content_list = []
             
-            # 提取图片信息
+            # 提取图片信息（使用独立 image_seq 序号，避免与 content_list 全局下标混用导致图片错配）
+            image_seq = 0
             for idx, content_item in enumerate(content_list):
                 if isinstance(content_item, dict):
                     content_type = content_item.get("type", "")
                     if content_type == "image" or "image" in str(content_type).lower():
+                        current_image_seq = image_seq
+                        image_seq += 1
                         image_path = content_item.get("path", "")
                         if not image_path:
                             # 如果content_list中没有路径，尝试从Images文件夹查找
                             page_num = content_item.get("page_num", 0)
-                            image_index = content_item.get("index", idx)
+                            image_index = content_item.get("index", current_image_seq)
                             # 尝试多种可能的图片路径格式
                             possible_paths = [
                                 extract_dir / "Images" / f"page_{page_num}_{image_index}.png",
                                 extract_dir / "Images" / f"page_{page_num}_{image_index}.jpg",
                                 extract_dir / "Images" / f"{page_num}_{image_index}.png",
                                 extract_dir / "images" / f"page_{page_num}_{image_index}.png",
-                                extract_dir / "images" / f"{page_num}_{image_index}.png",
                                 extract_dir / "output" / "Images" / f"page_{page_num}_{image_index}.png",
                             ]
                             
@@ -186,8 +188,8 @@ class MinerUParser(BasePDFParser):
                                         else:
                                             # 查找Images文件夹下的所有图片，按索引匹配
                                             image_files = sorted(list(images_dir.glob("*")))
-                                            if idx < len(image_files):
-                                                full_path = image_files[idx]
+                                            if current_image_seq < len(image_files):
+                                                full_path = image_files[current_image_seq]
                                 image_path = str(full_path) if full_path.exists() else str(extract_dir / image_path)
                             else:
                                 image_path = str(Path(image_path))
