@@ -133,6 +133,7 @@ class BaseAgent(ABC):
         self.llm = llm_service
         self.tools: List[Any] = []
         self._tool_map: Dict[str, Any] = {}  # 工具名到实例的映射，O(1)查找
+        self._stats_lock = threading.Lock()
         self.stats = {
             "total_calls": 0,
             "successful_calls": 0,
@@ -281,10 +282,11 @@ class BaseAgent(ABC):
                 # 共享并发额度 + daemon线程超时控制（超时立即返回，不再等挂死线程）
                 result = _run_with_timeout(tool.execute, timeout, **kwargs)
                 
-                # 更新工具使用统计
+                # 更新工具使用统计（线程安全）
                 tool_key = f"{self.name}.{tool_name}"
-                self.stats["tools_usage"][tool_key] = \
-                    self.stats["tools_usage"].get(tool_key, 0) + 1
+                with self._stats_lock:
+                    self.stats["tools_usage"][tool_key] = \
+                        self.stats["tools_usage"].get(tool_key, 0) + 1
                 
                 # 记录成功
                 execution_time = time.time() - start_time
@@ -304,6 +306,8 @@ class BaseAgent(ABC):
                 return result
                 
             except TimeoutError:
+                with self._stats_lock:
+                    self.stats["timeout_calls"] += 1
                 last_error = TimeoutError(f"工具 {tool_name} 执行超时 ({timeout}s)")
                 app_logger.warning(
                     f"工具执行超时 (尝试 {attempt + 1}/{max_retries + 1}): {tool_name}"
@@ -314,10 +318,11 @@ class BaseAgent(ABC):
                     f"工具执行失败 (尝试 {attempt + 1}/{max_retries + 1}): {tool_name} - {e}"
                 )
                 
-                # 更新失败统计
+                # 更新失败统计（线程安全）
                 failure_key = f"{tool_name}:{type(e).__name__}"
-                self.stats["tool_failures"][failure_key] = \
-                    self.stats["tool_failures"].get(failure_key, 0) + 1
+                with self._stats_lock:
+                    self.stats["tool_failures"][failure_key] = \
+                        self.stats["tool_failures"].get(failure_key, 0) + 1
             
             # 如果不是最后一次尝试，等待后重试
             if attempt < max_retries:
