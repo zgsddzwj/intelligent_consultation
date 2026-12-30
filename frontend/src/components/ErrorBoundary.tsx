@@ -55,7 +55,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 
   handleGoHome = () => {
-    window.location.href = '/'
+    window.location.assign('/')
   }
 
   render() {
