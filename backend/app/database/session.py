@@ -88,8 +88,8 @@ def on_connect(dbapi_conn, connection_record):
         cursor.execute("SET timezone = 'Asia/Shanghai'")
         cursor.execute("SET application_name = 'intelligent_consultation'")
         cursor.close()
-    except Exception:
-        pass
+    except Exception as e:
+        app_logger.debug(f"数据库连接初始化参数设置跳过: {e}")
 
 
 @event.listens_for(engine, "checkout")
