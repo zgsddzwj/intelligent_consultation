@@ -73,21 +73,34 @@ def has_permission(role: UserRole, permission: Permission) -> bool:
     return permission in permissions
 
 
+def _extract_role_from_kwargs(kwargs: dict) -> UserRole:
+    """从装饰器参数提取用户角色（兼容 user_role 与 current_user 字典）。"""
+    role = kwargs.get("user_role")
+    if role is None:
+        current_user = kwargs.get("current_user")
+        if isinstance(current_user, dict):
+            role = current_user.get("role")
+    if isinstance(role, UserRole):
+        return role
+    if isinstance(role, str):
+        try:
+            return UserRole(role)
+        except ValueError:
+            pass
+    return UserRole.PATIENT
+
+
 def require_permission(permission: Permission):
     """权限检查装饰器"""
     def decorator(func):
         @wraps(func)
         async def wrapper(*args, **kwargs):
-            # 从请求中获取用户角色（需要实现认证中间件）
-            # 这里先返回函数，实际使用时需要从JWT token中获取用户信息
-            user_role = kwargs.get("user_role") or UserRole.PATIENT
-            
+            user_role = _extract_role_from_kwargs(kwargs)
             if not has_permission(user_role, permission):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"权限不足，需要权限: {permission.value}"
                 )
-            
             return await func(*args, **kwargs)
         return wrapper
     return decorator
@@ -98,14 +111,12 @@ def require_role(*allowed_roles: UserRole):
     def decorator(func):
         @wraps(func)
         async def wrapper(*args, **kwargs):
-            user_role = kwargs.get("user_role") or UserRole.PATIENT
-            
+            user_role = _extract_role_from_kwargs(kwargs)
             if user_role not in allowed_roles:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"权限不足，需要角色: {[r.value for r in allowed_roles]}"
                 )
-            
             return await func(*args, **kwargs)
         return wrapper
     return decorator
