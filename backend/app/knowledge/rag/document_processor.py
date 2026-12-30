@@ -171,8 +171,8 @@ class DocumentProcessor:
             if tables:
                 app_logger.info(f"检测到PDF中的表格，数量: {len(tables)}")
             
-            # 更新元数据
-            doc_metadata = metadata or {}
+            # 浅拷贝元数据，避免就地修改调用方传入字典
+            doc_metadata = dict(metadata) if metadata else {}
             doc_metadata["file_path"] = file_path
             doc_metadata["file_name"] = Path(file_path).name
             doc_metadata["has_images"] = extract_images
@@ -207,8 +207,8 @@ class DocumentProcessor:
             # 其他文件类型或图片处理未启用
             text = self.extract_text(file_path, extract_images=False)
 
-            # 更新元数据
-            doc_metadata = metadata or {}
+            # 浅拷贝元数据，避免就地修改调用方传入字典
+            doc_metadata = dict(metadata) if metadata else {}
             doc_metadata["file_path"] = file_path
             doc_metadata["file_name"] = Path(file_path).name
             doc_metadata["has_images"] = False
