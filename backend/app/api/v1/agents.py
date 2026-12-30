@@ -65,14 +65,6 @@ class InvokeAgentRequest(BaseModel):
     timeout: Optional[float] = Field(30.0, ge=1.0, le=120.0, description="超时时间（秒）")
 
 
-class InvokeAgentResponse(BaseModel):
-    """调用Agent响应"""
-    success: bool = True
-    data: Dict[str, Any]
-    agent_id: str
-    execution_time: float
-
-
 class ApiResponse(BaseModel):
     """统一API响应格式"""
     success: bool
