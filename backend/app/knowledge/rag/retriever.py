@@ -37,10 +37,9 @@ class Retriever:
         return self._milvus
 
     def expand_query(self, query: str) -> List[str]:
-        """查询扩展 - 生成同义词和相关查询"""
+        """查询扩展 - 生成同义词和相关查询（保序去重，移除无意义重复追加）"""
         expanded = [query]
 
-        # 基于同义词映射扩展
         for term, synonyms in self._synonyms.items():
             if term in query:
                 for syn in synonyms:
@@ -48,12 +47,7 @@ class Retriever:
                     if expanded_query != query:
                         expanded.append(expanded_query)
 
-        # 添加英文翻译（简单处理）
-        if re.search(r'[\u4e00-\u9fff]', query):
-            # 中文查询，尝试添加英文版本
-            expanded.append(query)  # 保留原查询
-
-        return list(set(expanded))[:3]  # 最多3个扩展查询
+        return list(dict.fromkeys(expanded))[:3]
 
     def retrieve(self, query: str, top_k: int = 5,
                  filter_expr: str = None,
@@ -139,8 +133,9 @@ class Retriever:
         if len(text) <= max_length:
             return text
 
-        # 简单摘要：找到查询词附近的内容
-        query_terms = query.split()
+        # 摘要定位：使用统一中文分词，避免无空格中文 split 失效
+        from app.utils.text_utils import tokenize_chinese
+        query_terms = tokenize_chinese(query, min_len=1) or [query]
         best_pos = 0
         best_score = 0
 
