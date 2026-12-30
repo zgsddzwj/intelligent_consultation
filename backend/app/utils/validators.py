@@ -83,17 +83,16 @@ _ID_CARD_PATTERN = re.compile(r'(\d{15})|(\d{17}[\dXx])')
 
 
 def sanitize_user_input(text: str, max_length: int = 5000) -> str:
-    """清理用户输入（增强XSS防护）"""
+    """清理用户输入（先截断长度再执行正则，避免超长输入拖慢正则扫描）"""
     if not text:
         return ""
 
-    for pattern, replacement in _XSS_COMPILED_PATTERNS:
-        text = pattern.sub(replacement, text)
-    
-    # 限制长度
     if len(text) > max_length:
         text = text[:max_length]
-    
+
+    for pattern, replacement in _XSS_COMPILED_PATTERNS:
+        text = pattern.sub(replacement, text)
+
     return text.strip()
 
 
