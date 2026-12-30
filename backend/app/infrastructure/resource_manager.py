@@ -1,7 +1,7 @@
 """资源管理器 - 连接池管理、资源监控、自动回收"""
 import time
 import threading
-from typing import Dict, Any, Optional, List
+from typing import Callable, Dict, Any, Optional, List
 from dataclasses import dataclass, field
 from app.utils.logger import app_logger
 
@@ -26,8 +26,8 @@ class ResourcePool:
         self._stats: Dict[str, ResourceStats] = {}
         self._lock = threading.RLock()
 
-    def get(self, key: str, factory: callable) -> Any:
-        """获取资源（如果不存在则创建）"""
+    def get(self, key: str, factory: Callable[[], Any]) -> Any:
+        """获取资源（锁外执行 factory/close，避免慢初始化阻塞整个资源池）"""
         with self._lock:
             if key in self._resources:
                 resource = self._resources[key]
@@ -35,32 +35,52 @@ class ResourcePool:
                 self._stats[key].use_count += 1
                 return resource
 
-            # 创建新资源
-            if len(self._resources) >= self.max_size:
-                self._evict_oldest()
+        try:
+            new_resource = factory()
+        except Exception as e:
+            app_logger.error(f"资源池 {self.name}: 创建资源失败 {key} - {e}")
+            raise
 
-            try:
-                resource = factory()
-                self._resources[key] = resource
-                self._stats[key] = ResourceStats()
-                app_logger.debug(f"资源池 {self.name}: 创建资源 {key}")
-                return resource
-            except Exception as e:
-                app_logger.error(f"资源池 {self.name}: 创建资源失败 {key} - {e}")
-                raise
-
-    def release(self, key: str):
-        """释放资源"""
+        evicted_resource = None
         with self._lock:
             if key in self._resources:
-                resource = self._resources.pop(key)
-                self._stats.pop(key, None)
-                if hasattr(resource, 'close'):
-                    try:
-                        resource.close()
-                    except Exception as e:
-                        app_logger.warning(f"资源池 {self.name}: 关闭资源失败 {key} - {e}")
-                app_logger.debug(f"资源池 {self.name}: 释放资源 {key}")
+                # 并发竞争下复用已有实例，关闭多余创建实例
+                self._stats[key].last_used = time.time()
+                self._stats[key].use_count += 1
+                existing = self._resources[key]
+                evicted_resource = new_resource
+                result = existing
+            else:
+                if len(self._resources) >= self.max_size and self._stats:
+                    oldest_key = min(self._stats.keys(), key=lambda k: self._stats[k].last_used)
+                    evicted_resource = self._resources.pop(oldest_key, None)
+                    self._stats.pop(oldest_key, None)
+                    app_logger.info(f"资源池 {self.name}: 驱逐最久未使用资源 {oldest_key}")
+                self._resources[key] = new_resource
+                self._stats[key] = ResourceStats()
+                app_logger.debug(f"资源池 {self.name}: 创建资源 {key}")
+                result = new_resource
+
+        if evicted_resource is not None and hasattr(evicted_resource, "close"):
+            try:
+                evicted_resource.close()
+            except Exception as e:
+                app_logger.warning(f"资源池 {self.name}: 关闭被驱逐资源失败 - {e}")
+
+        return result
+
+    def release(self, key: str):
+        """释放资源（锁外关闭）"""
+        with self._lock:
+            resource = self._resources.pop(key, None)
+            self._stats.pop(key, None)
+        if resource is not None and hasattr(resource, 'close'):
+            try:
+                resource.close()
+            except Exception as e:
+                app_logger.warning(f"资源池 {self.name}: 关闭资源失败 {key} - {e}")
+        if resource is not None:
+            app_logger.debug(f"资源池 {self.name}: 释放资源 {key}")
 
     def _evict_oldest(self):
         """驱逐最久未使用的资源"""
@@ -112,6 +132,7 @@ class ResourceMonitor:
         self.interval = interval
         self._pools: List[ResourcePool] = []
         self._running = False
+        self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
     def register_pool(self, pool: ResourcePool):
@@ -123,14 +144,16 @@ class ResourceMonitor:
         if self._running:
             return
 
+        self._stop_event.clear()
         self._running = True
         self._thread = threading.Thread(target=self._monitor_loop, daemon=True)
         self._thread.start()
         app_logger.info("资源监控器已启动")
 
     def stop(self):
-        """停止监控"""
+        """停止监控（立即唤醒等待线程，避免阻塞完整 interval）"""
         self._running = False
+        self._stop_event.set()
         if self._thread:
             self._thread.join(timeout=5.0)
         app_logger.info("资源监控器已停止")
@@ -140,16 +163,15 @@ class ResourceMonitor:
         while self._running:
             try:
                 for pool in self._pools:
-                    # 清理空闲资源
                     pool.cleanup_idle()
-                    # 记录统计
                     stats = pool.get_stats()
                     if stats["size"] > stats["max_size"] * 0.8:
                         app_logger.warning(f"资源池 {pool.name} 使用率过高: {stats['size']}/{stats['max_size']}")
             except Exception as e:
                 app_logger.error(f"资源监控异常: {e}")
 
-            time.sleep(self.interval)
+            if self._stop_event.wait(self.interval):
+                break
 
 
 # 全局资源管理
