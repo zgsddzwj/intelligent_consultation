@@ -142,7 +142,12 @@ class MinerUParser(BasePDFParser):
             if isinstance(content_list_json, list):
                 content_list = content_list_json
             elif isinstance(content_list_json, dict):
-                content_list = content_list_json.get("content_list", []) if "content_list" in content_list_json else list(content_list_json.values())
+                raw_list = (
+                    content_list_json.get("content_list", [])
+                    if "content_list" in content_list_json
+                    else list(content_list_json.values())
+                )
+                content_list = [item for item in raw_list if isinstance(item, dict)]
             else:
                 content_list = []
             
