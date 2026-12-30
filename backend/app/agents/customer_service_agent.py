@@ -70,8 +70,8 @@ class CustomerServiceAgent(BaseAgent):
         """处理咨询（FAQ或指导）"""
         tools_used = []
         
-        # 1. 检查静态FAQ（仅对FAQ类型）
-        if request_type == "faq":
+        # 1. 检查静态FAQ（仅在首轮无历史上下文的 FAQ 请求中短路，避免忽略多轮语境）
+        if request_type == "faq" and not (context or {}).get("history"):
             question_lower = question.lower()
             for key, answer in self.faq_data.items():
                 if key in question_lower:
