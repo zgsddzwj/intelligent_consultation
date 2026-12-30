@@ -236,8 +236,10 @@ class HealthManagerAgent(BaseAgent):
             
         full_context = f"{history_text}{combined_context}" if history_text else combined_context
         
-        # 3. 生成计划
-        prompt = AgentPrompts.format_health_plan_prompt(question, profile, full_context)
+        # 3. 生成计划（统一将 profile 序列化为字符串并透传 history_text 对齐签名）
+        prompt = AgentPrompts.format_health_plan_prompt(
+            question, str(profile), combined_context, history=history_text
+        )
         
         answer = self.llm.generate(
             prompt=prompt,
