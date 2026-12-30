@@ -164,13 +164,12 @@ class ImageProcessor:
             return {"description": "", "error": "多模态功能未启用"}
         
         try:
-            # 读取图片并转换为base64
+            # 读取图片并用魔数识别真实 MIME 类型生成 data URI
+            from app.utils.llm_parsers import encode_image_data_uri
             with open(image_path, 'rb') as f:
-                image_bytes = f.read()
+                image_data_uri = encode_image_data_uri(f.read())
             
-            image_base64 = base64.b64encode(image_bytes).decode('utf-8')
-            
-            # 使用硟基流动视觉模型（OpenAI兼容格式，客户端复用）
+            # 使用硅基流动视觉模型（OpenAI兼容格式，客户端复用）
             client = self._get_vision_client()
             
             messages = [
@@ -180,7 +179,7 @@ class ImageProcessor:
                         {
                             "type": "image_url",
                             "image_url": {
-                                "url": f"data:image/jpeg;base64,{image_base64}"
+                                "url": image_data_uri
                             }
                         },
                         {
