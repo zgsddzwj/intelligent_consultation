@@ -47,6 +47,14 @@ class BaseRepository(Generic[ModelType]):
             )
         return record
     
+    def _apply_filters(self, stmt, filters: Optional[Dict[str, Any]]):
+        """统一应用等值过滤条件（供 get_all 与 count 复用）"""
+        if filters:
+            for key, value in filters.items():
+                if hasattr(self.model, key):
+                    stmt = stmt.where(getattr(self.model, key) == value)
+        return stmt
+
     def get_all(
         self,
         skip: int = 0,
@@ -56,13 +64,7 @@ class BaseRepository(Generic[ModelType]):
     ) -> List[ModelType]:
         """获取所有记录（支持分页、过滤、排序）"""
         try:
-            stmt = select(self.model)
-            
-            # 应用过滤条件
-            if filters:
-                for key, value in filters.items():
-                    if hasattr(self.model, key):
-                        stmt = stmt.where(getattr(self.model, key) == value)
+            stmt = self._apply_filters(select(self.model), filters)
             
             # 应用排序
             if order_by:
@@ -122,11 +124,7 @@ class BaseRepository(Generic[ModelType]):
     def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         """统计记录数"""
         try:
-            stmt = select(func.count()).select_from(self.model)
-            if filters:
-                for key, value in filters.items():
-                    if hasattr(self.model, key):
-                        stmt = stmt.where(getattr(self.model, key) == value)
+            stmt = self._apply_filters(select(func.count()).select_from(self.model), filters)
             return self.db.execute(stmt).scalar() or 0
         except SQLAlchemyError as e:
             self._handle_error("统计失败", e)
