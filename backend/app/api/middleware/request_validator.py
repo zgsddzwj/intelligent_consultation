@@ -75,7 +75,7 @@ class RequestValidatorMiddleware(BaseHTTPMiddleware):
 
 async def sanitize_request_body(body: bytes, content_type: str) -> bytes:
     """净化请求体中的危险内容"""
-    if not body or b"application/json" not in content_type.encode():
+    if not body or "application/json" not in (content_type or "").lower():
         return body
 
     try:
