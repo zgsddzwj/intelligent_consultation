@@ -74,16 +74,15 @@ class DataEncryption:
         return result
 
 
-# 全局加密器实例
-_encryption_instance: Optional[DataEncryption] = None
+# 全局加密器实例（线程安全懒加载单例）
+from app.common.singleton import ThreadSafeSingleton
+
+_encryption_singleton = ThreadSafeSingleton(DataEncryption)
 
 
 def get_encryption() -> DataEncryption:
-    """获取加密器实例（单例）"""
-    global _encryption_instance
-    if _encryption_instance is None:
-        _encryption_instance = DataEncryption()
-    return _encryption_instance
+    """获取加密器实例（线程安全单例）"""
+    return _encryption_singleton.get()
 
 
 def encrypt_sensitive_field(value: str) -> str:
